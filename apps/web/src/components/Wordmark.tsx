@@ -7,7 +7,8 @@ import Typography from "@mui/material/Typography";
 import { displayFont } from "@/theme";
 
 interface Props {
-  size?: number;
+  /** 文字の大きさ（px か CSS の値） */
+  size?: number | string;
   /** 動画の上に置くときは白固定にする */
   onVideo?: boolean;
 }

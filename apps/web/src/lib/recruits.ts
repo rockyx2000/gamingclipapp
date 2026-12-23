@@ -1,12 +1,19 @@
 // メンバー募集の読み取り（apps/api から）
 // このファイルは Node.js の API を使うため、クライアントコンポーネントから import しないこと。
 
-import { apiGet } from "./api";
+import { apiGet, qs } from "./api";
 import type { RecruitWithGame } from "./types";
 
-export async function listRecruits(gameSlug?: string): Promise<RecruitWithGame[]> {
-  const qs = gameSlug ? `?game=${encodeURIComponent(gameSlug)}` : "";
-  const { body } = await apiGet<{ recruits: RecruitWithGame[] }>(`/api/recruits${qs}`);
+export interface RecruitFilter {
+  gameSlug?: string;
+  /** 募集した人のユーザー名 */
+  author?: string;
+}
+
+export async function listRecruits(filter: RecruitFilter = {}): Promise<RecruitWithGame[]> {
+  const { body } = await apiGet<{ recruits: RecruitWithGame[] }>(
+    `/api/recruits${qs({ game: filter.gameSlug, user: filter.author })}`,
+  );
   return body.recruits;
 }
 

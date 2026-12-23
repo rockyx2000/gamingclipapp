@@ -1,6 +1,6 @@
 // プレイリストの読み取り
 
-import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import type { PlaylistVisibility, PlaylistWithClips } from "@gamingclipapp/shared";
 import type { Db } from "./db/client";
 import { clips, playlistClips, playlists, users } from "./db/schema";
@@ -74,6 +74,17 @@ export async function listPlaylistsByOwner(db: Db, ownerId: string): Promise<Pla
     .from(playlists)
     .innerJoin(users, eq(playlists.ownerId, users.id))
     .where(eq(playlists.ownerId, ownerId))
+    .orderBy(desc(playlists.updatedAt), desc(playlists.id));
+  return resolvePlaylists(db, rows);
+}
+
+/** ユーザー名の持ち主が公開しているプレイリスト（プロフィールページ用。本人が見ても公開分だけ） */
+export async function listPublicPlaylists(db: Db, username: string): Promise<PlaylistWithClips[]> {
+  const rows = await db
+    .select(playlistSelect)
+    .from(playlists)
+    .innerJoin(users, eq(playlists.ownerId, users.id))
+    .where(and(eq(sql`lower(${users.username})`, username.toLowerCase()), eq(playlists.visibility, "public")))
     .orderBy(desc(playlists.updatedAt), desc(playlists.id));
   return resolvePlaylists(db, rows);
 }

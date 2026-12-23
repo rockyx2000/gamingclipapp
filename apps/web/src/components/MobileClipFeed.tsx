@@ -37,6 +37,7 @@ import { SaveToPlaylistDialog } from "./SaveToPlaylistDialog";
 import { useLike } from "./useLike";
 import { useRecordView } from "./useRecordView";
 import { useRequireLogin } from "./useRequireLogin";
+import { UserLink } from "./UserLink";
 
 interface Props {
   clips: ClipWithGame[];
@@ -401,7 +402,7 @@ function Feed({ clips, startId, likedIds, listId }: Props) {
                     sx={{ width: 32, height: 32 }}
                   />
                   <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    {clip.uploader.displayName}
+                    <UserLink user={clip.uploader} />
                   </Typography>
                 </Stack>
                 <Typography

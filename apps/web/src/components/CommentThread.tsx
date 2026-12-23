@@ -26,6 +26,7 @@ import { displaySx } from "@/theme";
 import { useAuth } from "./AuthProvider";
 import { CommentBody } from "./CommentBody";
 import { MentionTextField } from "./MentionTextField";
+import { UserLink } from "./UserLink";
 import { useRequireLogin } from "./useRequireLogin";
 
 interface Props {
@@ -283,7 +284,7 @@ export function CommentThread({
             <Box sx={{ flexGrow: 1, minWidth: 0 }}>
               <Stack direction="row" spacing={1} sx={{ alignItems: "baseline" }}>
                 <Typography variant="subtitle2" sx={{ fontSize: 13 }}>
-                  {comment.author.displayName}
+                  <UserLink user={comment.author} />
                 </Typography>
                 {badgeFor?.(comment) && (
                   <Typography variant="caption" color="text.secondary">

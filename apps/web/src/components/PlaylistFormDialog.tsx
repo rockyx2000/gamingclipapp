@@ -88,7 +88,7 @@ function FormBody({ dialogTitle, submitLabel, initial, onClose, onSubmit }: Prop
             }
             helperText={
               value.visibility === "public"
-                ? "リンクを知っている人は誰でも見られます"
+                ? "誰でも見られます。プロフィールにも並びます"
                 : "自分だけが見られます"
             }
           >

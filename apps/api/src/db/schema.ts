@@ -1,6 +1,4 @@
 // PostgreSQL のスキーマ。型は packages/shared の型（API レスポンスの形）に対応する。
-// 読み取り API が使うテーブルを持つ。書き込み（ログイン・いいね・再生の記録・投稿など）は
-// まだ移していないので、これらのテーブルに書くのはシードだけ。
 
 import {
   bigint,
@@ -19,7 +17,24 @@ export const users = pgTable("users", {
   username: text("username").notNull().unique(),
   displayName: text("display_name").notNull(),
   avatarUrl: text("avatar_url").notNull(),
+  /** 自己紹介（プロフィールページに出す） */
+  bio: text("bio").notNull().default(""),
 });
+
+/** フォロー。follower が followee をフォローしている */
+export const follows = pgTable(
+  "follows",
+  {
+    followerId: text("follower_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    followeeId: text("followee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.followerId, t.followeeId] }), index("follows_followee_idx").on(t.followeeId)],
+);
 
 export const games = pgTable("games", {
   id: text("id").primaryKey(),
@@ -169,7 +184,7 @@ export const recruitPosts = pgTable(
     status: text("status").notNull().default("open"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   },
-  (t) => [index("recruit_posts_game_idx").on(t.gameId)],
+  (t) => [index("recruit_posts_game_idx").on(t.gameId), index("recruit_posts_author_idx").on(t.authorId)],
 );
 
 export const recruitComments = pgTable(
@@ -222,4 +237,37 @@ export const clipTags = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.clipId, t.userId] }), index("clip_tags_user_idx").on(t.userId)],
+);
+
+/**
+ * 通知。元になったクリップ・募集・コメントが消えたら、通知も一緒に消える。
+ * クリップか募集のどちらか一方を指す（follow ではどちらも null）
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    recipientId: text("recipient_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    actorId: text("actor_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** NotificationType（packages/shared） */
+    type: text("type").notNull(),
+    clipId: text("clip_id").references(() => clips.id, { onDelete: "cascade" }),
+    clipCommentId: text("clip_comment_id").references(() => clipComments.id, { onDelete: "cascade" }),
+    recruitId: text("recruit_id").references(() => recruitPosts.id, { onDelete: "cascade" }),
+    recruitCommentId: text("recruit_comment_id").references(() => recruitComments.id, { onDelete: "cascade" }),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("notifications_recipient_idx").on(t.recipientId, t.createdAt),
+    // 元が消えたときの連鎖削除と、いいねなどの取り消しで引く
+    index("notifications_clip_idx").on(t.clipId),
+    index("notifications_clip_comment_idx").on(t.clipCommentId),
+    index("notifications_recruit_idx").on(t.recruitId),
+    index("notifications_recruit_comment_idx").on(t.recruitCommentId),
+  ],
 );

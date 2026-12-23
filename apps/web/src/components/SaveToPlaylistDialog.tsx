@@ -200,7 +200,7 @@ function SaveBody({ clipId }: { clipId: string }) {
               size="small"
               helperText={
                 visibility === "public"
-                  ? "リンクを知っている人は誰でも見られます"
+                  ? "誰でも見られます。プロフィールにも並びます"
                   : "自分だけが見られます"
               }
             >

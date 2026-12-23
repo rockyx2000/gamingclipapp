@@ -2,7 +2,7 @@
 // api にはリクエストの Cookie を引き継ぐので、「いまのユーザー」の分は userId を渡さなくても返る。
 // このファイルは Node.js の API を使うため、クライアントコンポーネントから import しないこと。
 
-import { apiGet } from "./api";
+import { apiGet, qs } from "./api";
 import type {
   ClipWithGame,
   PlaylistWithClips,
@@ -10,21 +10,16 @@ import type {
   RankingPeriod,
 } from "./types";
 
-function qs(params: Record<string, string | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) if (value) search.set(key, value);
-  const text = search.toString();
-  return text ? `?${text}` : "";
-}
-
 export interface ClipFilter {
   gameSlug?: string;
   query?: string;
+  /** 投稿者のユーザー名 */
+  uploader?: string;
 }
 
 export async function listClips(filter: ClipFilter = {}): Promise<ClipWithGame[]> {
   const { body } = await apiGet<{ clips: ClipWithGame[] }>(
-    `/api/clips${qs({ game: filter.gameSlug, q: filter.query })}`,
+    `/api/clips${qs({ game: filter.gameSlug, q: filter.query, user: filter.uploader })}`,
   );
   return body.clips;
 }
@@ -58,6 +53,12 @@ export async function listTrending(
 /** ログインしているユーザーがいいねしたクリップ（いいねが新しい順） */
 export async function listLikedClips(): Promise<ClipWithGame[]> {
   const { body } = await apiGet<{ clips: ClipWithGame[] }>("/api/me/likes");
+  return body.clips;
+}
+
+/** ログインしているユーザーがフォローしている人のクリップ（新しい順） */
+export async function listFollowingClips(): Promise<ClipWithGame[]> {
+  const { body } = await apiGet<{ clips: ClipWithGame[] }>("/api/me/following/clips");
   return body.clips;
 }
 

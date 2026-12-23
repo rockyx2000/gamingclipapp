@@ -33,7 +33,7 @@ export function TagLayer({ tags, aspect }: LayerProps) {
         }}
       >
         {tags.map((tag) => (
-          <TagLabel key={tag.user.id} tag={tag} />
+          <TagLabel key={tag.user.id} tag={tag} linked />
         ))}
       </Box>
     </Box>

@@ -11,6 +11,19 @@ export interface User {
   avatarUrl: string;
 }
 
+/** プロフィールページに出す内容。数は閲覧できるものだけを数える */
+export interface UserProfile extends User {
+  bio: string;
+  clipCount: number;
+  followerCount: number;
+  followingCount: number;
+  /** 見ている人（ログイン中のユーザー）がフォローしているか */
+  followedByMe: boolean;
+}
+
+/** プロフィールの入力の上限（文字数） */
+export const PROFILE_LIMITS = { displayName: 30, bio: 300 } as const;
+
 /** ゲームのジャンル。ゲーム一覧の絞り込みと投稿画面のグループ分けに使う */
 export const GAME_GENRES = [
   "FPS・TPS",
@@ -103,6 +116,32 @@ export interface CommentPage {
   nextCursor: string | null;
 }
 
+/**
+ * 通知の種類。comment は自分のクリップか募集へのコメント、mention はコメントで呼ばれたとき、
+ * tag はクリップの映像にタグ付けされたとき
+ */
+export type NotificationType = "comment" | "mention" | "tag" | "like" | "follow";
+
+export interface Notification {
+  id: string;
+  type: NotificationType;
+  /** 通知の元になった操作をした人 */
+  actor: User;
+  createdAt: string;
+  read: boolean;
+  /** 起きた場所。クリップか募集のどちらか（follow ではどちらも無い） */
+  clip?: Pick<Clip, "id" | "title" | "thumbnailUrl">;
+  recruit?: Pick<RecruitPost, "id" | "title">;
+  /** コメントの本文（comment と mention） */
+  body?: string;
+}
+
+/** 通知の一覧のレスポンス（新しい順）。nextCursor が null なら最後まで読んだ */
+export interface NotificationPage {
+  notifications: Notification[];
+  nextCursor: string | null;
+}
+
 /** 検索サジェスト（ヘッダーの検索欄） */
 export interface SearchSuggestions {
   games: Pick<Game, "id" | "slug" | "name" | "genre">[];
@@ -133,7 +172,7 @@ export interface Playlist {
   ownerId: string;
   title: string;
   description: string;
-  /** public は URL を知っていれば誰でも見られる。private は本人だけ */
+  /** public は誰でも見られ、持ち主のプロフィールにも並ぶ。private は本人だけ */
   visibility: PlaylistVisibility;
   /** 再生順に並んだクリップ ID */
   clipIds: string[];

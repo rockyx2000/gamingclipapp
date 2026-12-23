@@ -18,7 +18,7 @@ export default function NotFound() {
         ページが見つかりません
       </Typography>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
-        URL が間違っているか、クリップが削除された可能性があります。
+        URL が間違っているか、クリップや募集が削除された可能性があります。
       </Typography>
       {/* サーバーコンポーネントからは component={Link} を渡せないので Link で包む */}
       <Link href="/" style={{ textDecoration: "none" }}>

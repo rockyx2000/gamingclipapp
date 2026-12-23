@@ -18,7 +18,7 @@ export default async function RecruitsPage(props: PageProps<"/recruits">) {
   const searchParams = await props.searchParams;
   const gameSlug =
     typeof searchParams.game === "string" ? searchParams.game : undefined;
-  const recruits = await listRecruits(gameSlug);
+  const recruits = await listRecruits({ gameSlug });
 
   return (
     <>

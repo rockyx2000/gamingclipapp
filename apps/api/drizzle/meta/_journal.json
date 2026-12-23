@@ -36,6 +36,13 @@
       "when": 1791449692262,
       "tag": "0004_tag_positions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798002921729,
+      "tag": "0005_profiles_follows_notifications",
+      "breakpoints": true
     }
   ]
 }

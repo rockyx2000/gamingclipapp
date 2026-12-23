@@ -7,9 +7,20 @@ import { secureHeaders } from "hono/secure-headers";
 import { sql } from "drizzle-orm";
 import type { Db } from "./db/client";
 import { getClip, getGame, listClips, listGames } from "./queries";
-import { getPlaylist, listPlaylistsByOwner } from "./playlists";
+import { getPlaylist, listPlaylistsByOwner, listPublicPlaylists } from "./playlists";
+import { countUnread, listNotifications, markRead } from "./notifications";
+import { getProfile, listFollowers, listFollowing, setFollow, updateProfile } from "./profiles";
 import { isRankingPeriod, listRanking, listTrending } from "./ranking";
-import { addRecruit, addRecruitComment, getRecruit, listRecruitComments, listRecruits } from "./recruits";
+import {
+  addRecruit,
+  addRecruitComment,
+  deleteRecruit,
+  getRecruit,
+  listRecruitComments,
+  listRecruits,
+  updateRecruit,
+} from "./recruits";
+import { parseRecruit, parseRecruitPatch } from "./recruit-input";
 import { decodeCursor, parseLimit } from "./comment-page";
 import { searchUsers, suggest } from "./search";
 import { removeTag, setTags } from "./tags";
@@ -106,9 +117,13 @@ export function createApp(db: Db) {
     return c.json({ game });
   });
 
-  // GET /api/clips?game=<slug>&q=<検索語>
+  // GET /api/clips?game=<slug>&q=<検索語>&user=<ユーザー名>
   app.get("/api/clips", async (c) => {
-    const clips = await listClips(db, { gameSlug: c.req.query("game"), query: c.req.query("q") });
+    const clips = await listClips(db, {
+      gameSlug: c.req.query("game"),
+      query: c.req.query("q"),
+      uploader: c.req.query("user"),
+    });
     return c.json({ clips });
   });
 
@@ -176,9 +191,10 @@ export function createApp(db: Db) {
     return c.json({ playlist });
   });
 
-  // GET /api/recruits?game=<slug>
+  // GET /api/recruits?game=<slug>&user=<ユーザー名>
   app.get("/api/recruits", async (c) => {
-    return c.json({ recruits: await listRecruits(db, c.req.query("game")) });
+    const recruits = await listRecruits(db, { gameSlug: c.req.query("game"), author: c.req.query("user") });
+    return c.json({ recruits });
   });
 
   // GET /api/recruits/:id/comments?limit=&cursor=  募集のコメント一覧（新しい順）。形はクリップと同じ
@@ -210,6 +226,46 @@ export function createApp(db: Db) {
     return c.json({ users: await searchUsers(db, c.req.query("q") ?? "") });
   });
 
+  // GET /api/profiles/:username  プロフィール（ログイン不要。followedByMe は見ている人によって変わる）
+  app.get("/api/profiles/:username", async (c) => {
+    const viewer = await currentUser(db, c);
+    return c.json({ profile: await getProfile(db, c.req.param("username"), viewer?.id) });
+  });
+
+  // GET /api/profiles/:username/playlists  公開しているプレイリスト
+  app.get("/api/profiles/:username/playlists", async (c) => {
+    return c.json({ playlists: await listPublicPlaylists(db, c.req.param("username")) });
+  });
+
+  // GET /api/profiles/:username/followers と /following  フォロワーと、フォローしている人
+  app.get("/api/profiles/:username/followers", async (c) => {
+    return c.json({ users: await listFollowers(db, c.req.param("username")) });
+  });
+  app.get("/api/profiles/:username/following", async (c) => {
+    return c.json({ users: await listFollowing(db, c.req.param("username")) });
+  });
+
+  // GET /api/me/following/clips  フォローしている人のクリップ（新しい順、要ログイン）
+  app.get("/api/me/following/clips", async (c) => {
+    const user = await requireUser(db, c);
+    return c.json({ clips: await listClips(db, { followedBy: user.id }) });
+  });
+
+  // GET /api/notifications?limit=&cursor=  自分への通知（新しい順、要ログイン）。{ notifications, nextCursor }
+  app.get("/api/notifications", async (c) => {
+    const user = await requireUser(db, c);
+    const cursorParam = c.req.query("cursor");
+    const cursor = cursorParam ? decodeCursor(cursorParam) : undefined;
+    if (cursorParam && !cursor) return c.json({ error: "cursor が不正です" }, 400);
+    return c.json(await listNotifications(db, user.id, { limit: parseLimit(c.req.query("limit")), cursor }));
+  });
+
+  // GET /api/notifications/unread-count  未読の数（ヘッダーのベルが定期的に読む。要ログイン）
+  app.get("/api/notifications/unread-count", async (c) => {
+    const user = await requireUser(db, c);
+    return c.json({ count: await countUnread(db, user.id) });
+  });
+
   // GET /api/users  デモユーザー一覧（デモログインの選択肢。無効なら全員の一覧は見せない）
   app.get("/api/users", async (c) => c.json({ users: config.demoLogin ? await listUsers(db) : [] }));
 
@@ -237,41 +293,51 @@ export function createApp(db: Db) {
     return c.json({ ok: true });
   });
 
-  // POST /api/recruits  募集投稿（要ログイン）
-  app.post("/api/recruits", async (c) => {
-    const user = await currentUser(db, c);
-    if (!user) return c.json({ error: "ログインが必要です" }, 401);
-    const p = await readObject(c);
-    const gameId = typeof p?.gameId === "string" ? p.gameId : "";
-    const title = typeof p?.title === "string" ? p.title.trim() : "";
-    const body = typeof p?.body === "string" ? p.body.trim() : "";
-    if (!gameId || !title || !body) return c.json({ error: "入力内容が不正です" }, 400);
-    if (title.length > RECRUIT_LIMITS.title) {
-      return c.json({ error: `タイトルは${RECRUIT_LIMITS.title}文字以内にしてください` }, 400);
-    }
-    if (body.length > RECRUIT_LIMITS.body) {
-      return c.json({ error: `本文は${RECRUIT_LIMITS.body}文字以内にしてください` }, 400);
-    }
-    const positions = Array.isArray(p?.positions)
-      ? [...new Set(p.positions.filter((x) => typeof x === "string").map((x) => x.trim()))].filter(Boolean)
-      : [];
-    if (positions.length > RECRUIT_LIMITS.positions || positions.some((x) => x.length > RECRUIT_LIMITS.position)) {
-      return c.json({ error: "募集ポジションが多すぎるか長すぎます" }, 400);
-    }
-    const rank = typeof p?.rank === "string" ? p.rank.trim() : "";
-    if (rank.length > RECRUIT_LIMITS.rank) {
-      return c.json({ error: `ランク帯は${RECRUIT_LIMITS.rank}文字以内にしてください` }, 400);
-    }
-    const recruit = await addRecruit(db, {
-      gameId,
-      title,
-      body,
-      positions,
-      rank: rank || undefined,
-      author: user,
+  // PATCH /api/me/profile  { displayName?, bio? } で自分のプロフィールを変える（要ログイン）
+  app.patch("/api/me/profile", async (c) => {
+    const user = await requireUser(db, c);
+    return c.json({ profile: await updateProfile(db, user, await readJsonObject(c)) });
+  });
+
+  // PUT / DELETE /api/profiles/:username/follow  フォローする / 外す（要ログイン、冪等）。
+  // { following, followerCount } を返す
+  for (const [method, following] of [["put", true], ["delete", false]] as const) {
+    app[method]("/api/profiles/:username/follow", async (c) => {
+      const user = await requireUser(db, c);
+      return c.json(await setFollow(db, c.req.param("username"), user.id, following));
     });
-    if (!recruit) return c.json({ error: "ゲームが見つかりません" }, 400);
-    return c.json({ recruit }, 201);
+  }
+
+  // POST /api/notifications/read  { until } までに届いた通知を既読にする（要ログイン）。
+  // until は、画面に出した中でいちばん新しい通知の createdAt
+  app.post("/api/notifications/read", async (c) => {
+    const user = await requireUser(db, c);
+    const { until } = await readJsonObject(c);
+    const date = new Date(typeof until === "string" ? until : "");
+    if (Number.isNaN(date.getTime())) throw new HttpError("until が不正です", 400);
+    await markRead(db, user.id, date);
+    return c.json({ count: await countUnread(db, user.id) });
+  });
+
+  // POST /api/recruits  募集投稿（要ログイン）{ gameId, title, body, positions?, rank? }
+  app.post("/api/recruits", async (c) => {
+    const user = await requireUser(db, c);
+    const input = parseRecruit(await readJsonObject(c));
+    return c.json({ recruit: await addRecruit(db, user.id, input) }, 201);
+  });
+
+  // PATCH /api/recruits/:id  内容の編集と、締め切り・再開（status: "closed" / "open"）。募集した人だけ
+  app.patch("/api/recruits/:id", async (c) => {
+    const user = await requireUser(db, c);
+    const patch = parseRecruitPatch(await readJsonObject(c));
+    return c.json({ recruit: await updateRecruit(db, c.req.param("id"), user.id, patch) });
+  });
+
+  // DELETE /api/recruits/:id  募集を削除する（募集した人だけ）
+  app.delete("/api/recruits/:id", async (c) => {
+    const user = await requireUser(db, c);
+    await deleteRecruit(db, c.req.param("id"), user.id);
+    return c.body(null, 204);
   });
 
   // POST /api/recruits/:id/comments  { body } でコメントする（要ログイン）

@@ -12,6 +12,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { ClipTag, User } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
+import { UserLink } from "./UserLink";
 
 interface Props {
   clipId: string;
@@ -50,7 +51,12 @@ export function ClipTags({ clipId, initialTags }: Props) {
             size="small"
             variant="outlined"
             avatar={<Avatar src={tagged.avatarUrl} alt="" />}
-            label={`${tagged.displayName} @${tagged.username}`}
+            // 外すボタン（×）をリンクの中に入れないよう、名前だけをリンクにする
+            label={
+              <UserLink user={tagged}>
+                {tagged.displayName} @{tagged.username}
+              </UserLink>
+            }
             onDelete={mayRemove(tagged) ? () => handleRemove(tagged) : undefined}
           />
         ))}

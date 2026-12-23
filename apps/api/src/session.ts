@@ -1,5 +1,4 @@
-// 現在のユーザー（読み取り用）。web のモックと同じ Cookie（gca_session）のセッション ID を、
-// sessions テーブルで引く。セッションを作る（ログインする）処理はまだ移していない。
+// セッション。Cookie（gca_session）のセッション ID を、sessions テーブルで引く。
 
 import { and, eq, gt, lte, or } from "drizzle-orm";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";

@@ -6,10 +6,13 @@ import Divider from "@mui/material/Divider";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { getCurrentUser } from "@/lib/auth";
 import { getRecruit } from "@/lib/recruits";
 import { timeAgo } from "@/lib/format";
 import { CommentSection } from "@/components/CommentSection";
+import { RecruitActions } from "@/components/RecruitActions";
 import { RecruitStatusChip } from "@/components/RecruitStatusChip";
+import { UserLink } from "@/components/UserLink";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +20,7 @@ export default async function RecruitDetailPage(
   props: PageProps<"/recruits/[id]">,
 ) {
   const { id } = await props.params;
-  const recruit = await getRecruit(id);
+  const [recruit, user] = await Promise.all([getRecruit(id), getCurrentUser()]);
   if (!recruit) notFound();
 
   return (
@@ -43,7 +46,7 @@ export default async function RecruitDetailPage(
       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 3 }}>
         <Avatar src={recruit.author.avatarUrl} />
         <Typography variant="subtitle2">
-          {recruit.author.displayName}
+          <UserLink user={recruit.author} />
         </Typography>
         <Typography variant="caption" color="text.secondary">
           {timeAgo(recruit.createdAt)}
@@ -53,6 +56,10 @@ export default async function RecruitDetailPage(
       <Typography variant="body1" sx={{ whiteSpace: "pre-wrap" }}>
         {recruit.body}
       </Typography>
+
+      {user?.id === recruit.author.id && (
+        <RecruitActions recruitId={recruit.id} status={recruit.status} />
+      )}
 
       <Divider sx={{ my: 3 }} />
       <CommentSection recruitId={recruit.id} initialCount={recruit.comments.length} />
