@@ -1,4 +1,6 @@
-// 開発用のシードを入れる。何度実行しても重複しない（既にある行は触らない）。
+// 開発用のシードを入れる。何度実行しても重複しない。
+// クリップ・募集・コメントを入れるのは、空の DB に最初に流したときだけ。docker compose は起動の
+// たびにシードを流すので、そうしないと、画面から消した見本が次の起動で戻ってしまう。
 
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -40,15 +42,19 @@ for (const name of Object.keys(SEED_VIDEO_SECONDS) as SeedVideoName[]) {
 }
 const seedVideoName = (url: string) => url.split("/").pop()!.replace(/\.mp4$/, "");
 
-await db.insert(schema.users).values(users).onConflictDoNothing();
-await db
-  .insert(schema.games)
-  .values(games.map(({ clipCount: _clipCount, ...g }, i) => ({ ...g, sortOrder: i })))
-  .onConflictDoNothing();
-await db
-  .insert(schema.clips)
-  .values(
-    seedClips.map((c) => ({
+await db.transaction(async (tx) => {
+  const isFirstRun = (await tx.select({ id: schema.users.id }).from(schema.users).limit(1)).length === 0;
+
+  await tx.insert(schema.users).values(users).onConflictDoNothing();
+  await tx
+    .insert(schema.games)
+    .values(games.map(({ clipCount: _clipCount, ...g }, i) => ({ ...g, sortOrder: i })))
+    .onConflictDoNothing();
+
+  const existingClipIds = new Set((await tx.select({ id: schema.clips.id }).from(schema.clips)).map((c) => c.id));
+  const clipRows = seedClips
+    .filter((c) => isFirstRun || existingClipIds.has(c.id))
+    .map((c) => ({
       id: c.id,
       title: c.title,
       description: c.description,
@@ -62,23 +68,26 @@ await db
       views: c.views,
       likes: c.likes,
       createdAt: new Date(c.createdAt),
-    })),
-  )
-  // 動画の差し替え（外部のサンプル動画 → 同梱の動画）が、すでにあるシードにも届くようにする。
-  // タイトルなど、ユーザーが編集しうるものは触らない
-  .onConflictDoUpdate({
-    target: schema.clips.id,
-    set: {
-      videoUrl: dsql`excluded.video_url`,
-      durationSec: dsql`excluded.duration_sec`,
-      mimeType: dsql`excluded.mime_type`,
-      sizeBytes: dsql`excluded.size_bytes`,
-    },
-  });
+    }));
+  if (clipRows.length > 0) {
+    await tx
+      .insert(schema.clips)
+      .values(clipRows)
+      // 動画の差し替え（外部のサンプル動画 → 同梱の動画）が、すでにあるシードにも届くようにする。
+      // タイトルなど、ユーザーが編集しうるものは触らない
+      .onConflictDoUpdate({
+        target: schema.clips.id,
+        set: {
+          videoUrl: dsql`excluded.video_url`,
+          durationSec: dsql`excluded.duration_sec`,
+          mimeType: dsql`excluded.mime_type`,
+          sizeBytes: dsql`excluded.size_bytes`,
+        },
+      });
+  }
+  if (!isFirstRun) return;
 
-await db
-  .insert(schema.clipComments)
-  .values(
+  await tx.insert(schema.clipComments).values(
     Object.entries(seedClipComments).flatMap(([clipId, list]) =>
       list.map((c) => ({
         id: c.id,
@@ -88,12 +97,8 @@ await db
         createdAt: new Date(c.createdAt),
       })),
     ),
-  )
-  .onConflictDoNothing();
-
-await db
-  .insert(schema.recruitPosts)
-  .values(
+  );
+  await tx.insert(schema.recruitPosts).values(
     seedRecruits.map((r) => ({
       id: r.id,
       gameId: r.gameId,
@@ -105,11 +110,8 @@ await db
       status: r.status,
       createdAt: new Date(r.createdAt),
     })),
-  )
-  .onConflictDoNothing();
-await db
-  .insert(schema.recruitComments)
-  .values(
+  );
+  await tx.insert(schema.recruitComments).values(
     seedRecruits.flatMap((r) =>
       r.comments.map((c) => ({
         id: c.id,
@@ -119,12 +121,14 @@ await db
         createdAt: new Date(c.createdAt),
       })),
     ),
-  )
-  .onConflictDoNothing();
+  );
+});
 
 // 見せかけの再生履歴は「いま」を基準に作るので、実行のたびに作り直す（日が経つと
 // ランキングや急上昇が空になるため）。seeded = false の本物の記録には触らない。
-const history = [...generateSeedViewHistory(seedClips)].flatMap(([clipId, buckets]) =>
+// 画面から消されたシードのクリップの分は作らない。
+const remaining = new Set((await db.select({ id: schema.clips.id }).from(schema.clips)).map((c) => c.id));
+const history = [...generateSeedViewHistory(seedClips.filter((c) => remaining.has(c.id)))].flatMap(([clipId, buckets]) =>
   [...buckets].map(([hour, count]) => ({ clipId, hour, seeded: true, count })),
 );
 await db.transaction(async (tx) => {
@@ -135,5 +139,5 @@ await db.transaction(async (tx) => {
   }
 });
 
-console.log(`seeded: ${users.length} users, ${games.length} games, ${seedClips.length} clips, ${seedRecruits.length} recruits, ${history.length} view buckets`);
+console.log(`seeded: ${users.length} users, ${games.length} games, ${remaining.size} clips, ${history.length} view buckets`);
 await sql.end();
