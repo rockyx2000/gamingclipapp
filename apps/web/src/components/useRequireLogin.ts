@@ -8,12 +8,13 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "./AuthProvider";
 
 export function useRequireLogin(): () => boolean {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const router = useRouter();
   return useCallback(() => {
-    if (user) return true;
+    // ページを開いた直後で、ログイン状態を確認中のときは通す（ログインしていなければ、api が断る）
+    if (user || loading) return true;
     const here = window.location.pathname + window.location.search;
     router.push(`/login?next=${encodeURIComponent(here)}`);
     return false;
-  }, [user, router]);
+  }, [user, loading, router]);
 }
