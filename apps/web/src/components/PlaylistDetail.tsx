@@ -33,6 +33,7 @@ import { formatDuration, formatViews, timeAgo } from "@/lib/format";
 import { displaySx } from "@/theme";
 import { ClipRow } from "./ClipRow";
 import { PlaylistFormDialog } from "./PlaylistFormDialog";
+import { UserLink } from "./UserLink";
 
 interface Props {
   initial: PlaylistWithClips;
@@ -136,7 +137,9 @@ export function PlaylistDetail({ initial, isOwner }: Props) {
           </Typography>
           <Stack direction="row" spacing={1} sx={{ alignItems: "center", mt: 1 }}>
             <Avatar src={playlist.owner.avatarUrl} sx={{ width: 24, height: 24 }} />
-            <Typography variant="body2">{playlist.owner.displayName}</Typography>
+            <Typography variant="body2">
+              <UserLink user={playlist.owner} />
+            </Typography>
             {playlist.visibility === "private" ? (
               <Stack direction="row" spacing={0.5} sx={{ alignItems: "center", color: "text.secondary" }}>
                 <LockOutlinedIcon sx={{ fontSize: 16 }} />

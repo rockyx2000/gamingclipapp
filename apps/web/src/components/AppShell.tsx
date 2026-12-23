@@ -24,6 +24,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import HomeIcon from "@mui/icons-material/Home";
 import LeaderboardIcon from "@mui/icons-material/Leaderboard";
+import PeopleOutlinedIcon from "@mui/icons-material/PeopleOutlined";
 import PlaylistPlayIcon from "@mui/icons-material/PlaylistPlay";
 import ThumbUpOutlinedIcon from "@mui/icons-material/ThumbUpOutlined";
 import WhatshotIcon from "@mui/icons-material/Whatshot";
@@ -33,7 +34,9 @@ import SearchIcon from "@mui/icons-material/Search";
 import VideoCallIcon from "@mui/icons-material/VideoCall";
 import MenuIcon from "@mui/icons-material/Menu";
 import { useAuth } from "./AuthProvider";
+import { NotificationBell } from "./NotificationBell";
 import { SearchBox } from "./SearchBox";
+import { profileHref } from "./UserLink";
 import { Wordmark } from "./Wordmark";
 
 const DRAWER_WIDTH = 220;
@@ -48,6 +51,7 @@ const NAV_ITEMS = [
 
 // 自分のライブラリ。未ログインでも出し、開くとログインを案内する
 const LIBRARY_ITEMS = [
+  { label: "フォロー中", href: "/following", icon: <PeopleOutlinedIcon /> },
   { label: "プレイリスト", href: "/playlists", icon: <PlaylistPlayIcon /> },
   { label: "高く評価したクリップ", href: "/liked", icon: <ThumbUpOutlinedIcon /> },
 ];
@@ -113,7 +117,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <Box sx={{ display: "flex", minHeight: "100vh" }}>
       <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
-        <Toolbar sx={{ gap: 2 }}>
+        <Toolbar sx={{ gap: { xs: 0.5, sm: 2 } }}>
           <IconButton
             edge="start"
             onClick={() => setMobileOpen(!mobileOpen)}
@@ -123,7 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <MenuIcon />
           </IconButton>
           <Box sx={{ display: { xs: searchOpen ? "none" : "block", sm: "block" } }}>
-            <Wordmark />
+            <Wordmark size="clamp(16px, 5.2vw, 24px)" />
           </Box>
 
           <SearchBox searchOpen={searchOpen} onClose={() => setSearchOpen(false)} />
@@ -132,8 +136,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             sx={{
               display: { xs: searchOpen ? "none" : "flex", sm: "flex" },
               alignItems: "center",
-              gap: 1,
+              gap: { xs: 0, sm: 1 },
               ml: { xs: "auto", sm: 0 },
+              // 幅の狭い画面でも、アイコンが全部ヘッダーに収まるように詰める
+              "@media (max-width: 599.95px)": { "& .MuiIconButton-root": { p: 0.625 } },
             }}
           >
             <IconButton
@@ -165,6 +171,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <VideoCallIcon />
                   </IconButton>
                 </Tooltip>
+                {/* ユーザーを切り替えたら、前の人の通知を残さない */}
+                <NotificationBell key={user.id} />
                 <IconButton
                   onClick={(e) => setMenuAnchor(e.currentTarget)}
                   size="small"
@@ -177,7 +185,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                   open={Boolean(menuAnchor)}
                   onClose={() => setMenuAnchor(null)}
                 >
-                  <MenuItem disabled>{user.displayName}</MenuItem>
+                  <MenuItem
+                    component={Link}
+                    href={profileHref(user)}
+                    onClick={() => setMenuAnchor(null)}
+                    sx={{ display: "block" }}
+                  >
+                    {user.displayName}
+                    <Typography variant="caption" color="text.secondary" component="p">
+                      プロフィールを見る
+                    </Typography>
+                  </MenuItem>
                   <MenuItem onClick={handleLogout}>ログアウト</MenuItem>
                 </Menu>
               </>

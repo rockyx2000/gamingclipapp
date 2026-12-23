@@ -18,7 +18,7 @@ export default async function GameDetailPage(
   if (!game) notFound();
 
   const clips = await listClips({ gameSlug: slug });
-  const recruits = await listRecruits(slug);
+  const recruits = await listRecruits({ gameSlug: slug });
 
   return (
     <>

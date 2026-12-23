@@ -25,6 +25,14 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   return fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store", redirect: "manual" });
 }
 
+/** クエリ文字列を作る。値の無いものは省く */
+export function qs(params: Record<string, string | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) search.set(key, value);
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
 /** 読み取り用。404 は呼び出し側が扱えるよう、そのまま返す。それ以外の失敗は例外にする */
 export async function apiGet<T>(path: string): Promise<{ status: number; body: T }> {
   const res = await apiFetch(path);

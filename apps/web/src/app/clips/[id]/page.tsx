@@ -18,14 +18,17 @@ import {
   listClips,
 } from "@/lib/clips";
 import { getCurrentUser } from "@/lib/auth";
+import { getProfile } from "@/lib/profiles";
 import type { ClipWithGame } from "@/lib/types";
 import { formatViews, timeAgo } from "@/lib/format";
 import { ClipCard } from "@/components/ClipCard";
 import { ClipComments } from "@/components/ClipComments";
 import { ClipTags } from "@/components/ClipTags";
+import { FollowButton } from "@/components/FollowButton";
 import { LikeButton } from "@/components/LikeButton";
 import { PlaylistPanel } from "@/components/PlaylistPanel";
 import { SaveButton } from "@/components/SaveButton";
+import { UserLink } from "@/components/UserLink";
 import { WatchVideo } from "@/components/WatchVideo";
 import { MobileClipFeed } from "@/components/MobileClipFeed";
 
@@ -71,7 +74,9 @@ export default async function ClipPage(props: PageProps<"/clips/[id]">) {
     // スマホのフィード順: 開いたクリップ → 同じゲーム → 他のゲーム
     feed = [clip, ...sameGame, ...otherGames];
   }
-  const likedIds = user ? await likedClipIds(feed.map((c) => c.id)) : [];
+  const [likedIds, uploader] = user
+    ? await Promise.all([likedClipIds(feed.map((c) => c.id)), getProfile(clip.uploader.username)])
+    : [[], undefined];
 
   return (
     <>
@@ -91,14 +96,22 @@ export default async function ClipPage(props: PageProps<"/clips/[id]">) {
           </Typography>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mt: 1.5 }}>
             <Avatar src={clip.uploader.avatarUrl} />
-            <Box sx={{ flexGrow: 1 }}>
+            <Box sx={{ minWidth: 0 }}>
               <Typography variant="subtitle2">
-                {clip.uploader.displayName}
+                <UserLink user={clip.uploader} />
               </Typography>
               <Typography variant="caption" color="text.secondary">
                 @{clip.uploader.username}
               </Typography>
             </Box>
+            {user?.id !== clip.uploader.id && (
+              <FollowButton
+                key={`follow-${clip.uploader.id}`}
+                username={clip.uploader.username}
+                initialFollowing={uploader?.followedByMe ?? false}
+              />
+            )}
+            <Box sx={{ flexGrow: 1 }} />
             <LikeButton
               key={clip.id}
               clipId={clip.id}

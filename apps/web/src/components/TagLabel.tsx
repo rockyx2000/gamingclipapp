@@ -5,9 +5,12 @@
 import type { ReactNode } from "react";
 import Box from "@mui/material/Box";
 import type { ClipTag } from "@/lib/types";
+import { UserLink } from "./UserLink";
 
 interface Props {
   tag: Pick<ClipTag, "x" | "y"> & { user: Pick<ClipTag["user"], "displayName" | "username"> };
+  /** 名前をプロフィールへのリンクにする（表示専用の層で使う） */
+  linked?: boolean;
   /** 札の右に出す操作（編集中の × など） */
   action?: ReactNode;
   /** 札を掴んで動かせるときの、ポインタ操作の受け口 */
@@ -16,7 +19,7 @@ interface Props {
   title?: string;
 }
 
-export function TagLabel({ tag, action, onPointerDown, title }: Props) {
+export function TagLabel({ tag, linked, action, onPointerDown, title }: Props) {
   return (
     <Box
       // 親の層が「札の上のクリック」を新しいタグ付けと取り違えないための目印
@@ -62,7 +65,7 @@ export function TagLabel({ tag, action, onPointerDown, title }: Props) {
       }}
     >
       <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-        {tag.user.displayName}
+        {linked ? <UserLink user={tag.user} sx={{ pointerEvents: "auto" }} /> : tag.user.displayName}
       </Box>
       {action}
     </Box>
