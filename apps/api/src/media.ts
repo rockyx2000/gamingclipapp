@@ -30,6 +30,8 @@ function parseRange(header: string | undefined, size: number): ByteRange | null 
 
 export async function serveMedia(c: Context, key: string): Promise<Response> {
   const storage = getStorage();
+  // HEAD では本文が読まれず、開いたファイルが閉じられないまま溜まるので、開かずにヘッダーだけ返す
+  const read = (range?: ByteRange) => (c.req.method === "HEAD" ? null : storage.read(key, range));
   const info = await storage.head(key);
   if (!info) return c.text("Not Found", 404);
 
@@ -45,13 +47,15 @@ export async function serveMedia(c: Context, key: string): Promise<Response> {
   const range = parseRange(c.req.header("range"), info.size);
   if (range === null) {
     headers.set("Content-Range", `bytes */${info.size}`);
+    // 範囲外という応答を、動画そのものとして CDN やブラウザに長期キャッシュさせない
+    headers.set("Cache-Control", "no-store");
     return new Response(null, { status: 416, headers });
   }
   if (range) {
     headers.set("Content-Range", `bytes ${range.start}-${range.end}/${info.size}`);
     headers.set("Content-Length", String(range.end - range.start + 1));
-    return new Response(storage.read(key, range), { status: 206, headers });
+    return new Response(read(range), { status: 206, headers });
   }
   headers.set("Content-Length", String(info.size));
-  return new Response(storage.read(key), { status: 200, headers });
+  return new Response(read(), { status: 200, headers });
 }

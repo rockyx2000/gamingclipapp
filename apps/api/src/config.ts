@@ -28,18 +28,14 @@ export const MAX_UPLOAD_BYTES = (Number(process.env.MAX_UPLOAD_MB) || 200) * 102
 /** アップロードできるサムネイル画像の上限サイズ（バイト） */
 export const MAX_THUMBNAIL_BYTES = (Number(process.env.MAX_THUMBNAIL_MB) || 10) * 1024 * 1024;
 
+/** 投稿・サムネイル以外（JSON）のリクエスト本文の上限（バイト） */
+export const MAX_JSON_BYTES = 100 * 1024;
+
 /** 受け付ける動画の MIME タイプと保存時の拡張子 */
 export const VIDEO_EXTENSIONS: Record<string, string> = {
   "video/mp4": ".mp4",
   "video/webm": ".webm",
   "video/quicktime": ".mov",
-};
-
-/** 受け付けるサムネイル画像の MIME タイプと保存時の拡張子 */
-export const IMAGE_EXTENSIONS: Record<string, string> = {
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
 };
 
 /** 配信時に拡張子から決める Content-Type */

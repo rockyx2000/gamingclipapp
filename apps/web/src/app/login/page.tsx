@@ -14,13 +14,8 @@ import ListItemText from "@mui/material/ListItemText";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import { useAuth } from "@/components/AuthProvider";
+import { safeNextPath } from "@/lib/next-path";
 import type { User } from "@/lib/types";
-
-// ログイン後の戻り先。?next= はサイト内のパスだけ受け付ける（外部サイトへの誘導を防ぐ）
-function nextPath(): string {
-  const next = new URLSearchParams(window.location.search).get("next");
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
-}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -30,9 +25,13 @@ export default function LoginPage() {
 
   useEffect(() => {
     fetch("/api/users")
-      .then((res) => res.json())
-      .then((data) => setUsers(data.users))
-      .catch(() => setUsers([]));
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        setUsers(data.users);
+        if (data.users.length === 0) setError("このサーバーではデモログインは使えません");
+      })
+      .catch(() => setError("ユーザーの一覧を読み込めませんでした"));
   }, []);
 
   const handleLogin = async (username: string) => {
@@ -41,14 +40,15 @@ export default function LoginPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username }),
-    });
-    if (!res.ok) {
-      const data = await res.json();
-      setError(data.error ?? "ログインに失敗しました");
+    }).catch(() => null);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
+      setError(data?.error ?? "ログインに失敗しました");
       return;
     }
     await refresh();
-    router.push(nextPath());
+    const next = new URLSearchParams(window.location.search).get("next");
+    router.push(safeNextPath(next, window.location.origin));
     router.refresh();
   };
 

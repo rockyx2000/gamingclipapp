@@ -6,9 +6,14 @@ import type { Db } from "./db/client";
 import { clips, games, users } from "./db/schema";
 import { withTags } from "./tags";
 
-// LIKE のワイルドカードとして扱われる文字を、ただの文字として検索する
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, "\\$&");
+/** 検索語の上限（文字数）。長すぎる語は切り詰める */
+const MAX_QUERY_LENGTH = 100;
+
+// 検索語を部分一致の LIKE パターンにする。空なら undefined（絞り込まない）。
+// LIKE のワイルドカードとして扱われる文字は、ただの文字として検索する
+function containsPattern(query: string | undefined): string | undefined {
+  const q = query?.trim().slice(0, MAX_QUERY_LENGTH);
+  return q ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : undefined;
 }
 
 // games のみを select するクエリでは drizzle が列名を修飾しないため、${games.id} だと
@@ -47,10 +52,8 @@ export interface GameFilter {
 export async function listGames(db: Db, filter: GameFilter = {}): Promise<Game[]> {
   const conditions: SQL[] = [];
   if (filter.genre) conditions.push(eq(games.genre, filter.genre));
-  if (filter.query) {
-    const pattern = `%${escapeLike(filter.query)}%`;
-    conditions.push(or(ilike(games.name, pattern), ilike(games.slug, pattern))!);
-  }
+  const pattern = containsPattern(filter.query);
+  if (pattern) conditions.push(or(ilike(games.name, pattern), ilike(games.slug, pattern))!);
   const rows = await db
     .select(gameColumns)
     .from(games)
@@ -121,10 +124,8 @@ function toClip(row: ClipRow): ClipWithGame {
 export async function listClips(db: Db, filter: ClipFilter = {}): Promise<ClipWithGame[]> {
   const conditions: SQL[] = [];
   if (filter.gameSlug) conditions.push(eq(games.slug, filter.gameSlug));
-  if (filter.query) {
-    const pattern = `%${escapeLike(filter.query)}%`;
-    conditions.push(or(ilike(clips.title, pattern), ilike(clips.description, pattern))!);
-  }
+  const pattern = containsPattern(filter.query);
+  if (pattern) conditions.push(or(ilike(clips.title, pattern), ilike(clips.description, pattern))!);
   const rows = await selectClips(db, and(...conditions));
   return withTags(db, rows.map(toClip));
 }

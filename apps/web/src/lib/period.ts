@@ -10,5 +10,5 @@ export const PERIOD_LABELS: Record<RankingPeriod, string> = {
 };
 
 export function isRankingPeriod(value: string): value is RankingPeriod {
-  return value in PERIOD_LABELS;
+  return Object.hasOwn(PERIOD_LABELS, value);
 }

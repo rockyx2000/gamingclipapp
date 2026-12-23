@@ -56,6 +56,9 @@ web のデータの読み書き（ゲーム、クリップ、投稿と動画、�
 `/api/...` は、web が api へ転送している（`/api/healthz` だけは web 自身が返す）。
 デモログイン（ユーザー名だけで入れる）は、compose では `DEMO_LOGIN=true` で有効にしている。
 
+ポートはこのマシンからだけ開ける（デモログインはパスワードが無く、同じ LAN の誰でも入れてしまうため）。
+スマホなど LAN の端末から見るときは、`BIND_HOST=0.0.0.0 docker compose up --build` とする。
+
 アップロードした動画は api の `api-data` ボリューム、DB は `db-data` ボリュームに残る。
 
 `docker compose up --build` で web のビルドが `cannot allocate memory` で失敗するときは、
@@ -101,6 +104,7 @@ web は状態を持たない。
 | `DATABASE_URL` | `postgres://gameclips:gameclips@localhost:5432/gameclips` | api が使う PostgreSQL の接続先 |
 | `PORT` | `4000`（api） | api の待ち受けポート |
 | `DEMO_LOGIN` | production では未設定（無効） | `true` でデモログインを有効にする。パスワード検証が無いので本番では使わない |
+| `BIND_HOST` | `127.0.0.1`（compose） | compose が web と api のポートを開けるアドレス。`0.0.0.0` で LAN にも開ける |
 | `COOKIE_SECURE` | `false` | `true` でセッション Cookie に Secure を付ける（HTTPS で配信するとき） |
 
 `apps/web/.env.example` を `.env.local` にコピーして設定できる。

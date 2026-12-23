@@ -17,7 +17,7 @@ const PERIOD_HOURS: Record<Exclude<RankingPeriod, "all">, number> = {
 };
 
 export function isRankingPeriod(value: string): value is RankingPeriod {
-  return value === "all" || value in PERIOD_HOURS;
+  return value === "all" || Object.hasOwn(PERIOD_HOURS, value);
 }
 
 function byNewest(a: { createdAt: string }, b: { createdAt: string }): number {

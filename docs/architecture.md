@@ -72,7 +72,7 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 | POST | `/api/recruits` | 募集投稿（要ログイン） |
 | GET | `/api/recruits/:id` | 募集詳細 |
 | POST | `/api/recruits/:id/comments` | コメント投稿（要ログイン） |
-| GET | `/api/users` | デモユーザー一覧 |
+| GET | `/api/users` | デモユーザー一覧（デモログインが無効なら空） |
 | POST | `/api/auth/login` | デモログイン（ユーザー名のみ） |
 | POST | `/api/auth/logout` | ログアウト |
 | GET | `/api/auth/me` | 現在のユーザー |
@@ -220,7 +220,7 @@ playlists / playlist_clips (position で再生順)
   | [3] 情報: サムネイルとタイトル等を決める      |
   |     コマを JPEG 化、または画像をアップロード  |
   |                                        |
-  |-- POST /api/clips (multipart) -------->|  検証（MIME / サイズ / 長さ / ゲーム）
+  |-- POST /api/clips (multipart) -------->|  検証（中身の形式 / サイズ / 長さ / ゲーム）
   |   video, thumbnail, title, gameId...   |  storage.put("<id>/video.mp4")
   |   (XHR で進捗表示)                      |  storage.put("<id>/thumb.<ext>")
   |                                        |  clips テーブルに登録
@@ -267,7 +267,8 @@ playlists / playlist_clips (position で再生順)
   必要な分しか生成しない
 - **サムネイル**: 書き出したクリップの好きなコマ（スライダーで位置を選ぶ）か、
   手持ちの画像（JPEG / PNG / WebP）のどちらか。どちらも `thumbnail` として同じ
-  multipart で送り、サーバーは MIME から拡張子を決めて保存する
+  multipart で送る。サーバーは申告（MIME）を信用せず、先頭のバイト列で形式を確かめて
+  保存する（`apps/api/src/file-type.ts`）
 - **ストレージ層 (`apps/api/src/storage.ts`)**: `ClipStorage` インターフェースと
   ローカルディスク実装。キーは `<clipId>/video.<ext>` と `<clipId>/thumb.<ext>`
 - **設定 (`apps/api/src/config.ts`)**: `DATA_DIR`、`MAX_UPLOAD_MB`、`MAX_THUMBNAIL_MB` を
@@ -310,7 +311,7 @@ TypeScript 製のバックエンド。web のモック API から移行済みで
 - **済（書き込み）**: web のモック API と同じ書き込みを、すべて api に実装した
   - 認証: `POST /api/auth/login`（`{ username }`）、`POST /api/auth/logout`。セッションは
     `sessions` テーブルに持ち、Cookie `gca_session`（httpOnly / SameSite=Lax / 7 日）で引く。
-    期限切れの行は読まない
+    期限切れの行は読まず、誰かのログイン時にまとめて消す。ログインし直すと前のセッションも消す
   - **デモログインは本物の認証ではない**（パスワードの検証が無い）。`production` では
     `DEMO_LOGIN=true` を明示したときだけ有効で、無効なら 403 を返す。compose では有効にしてある。
     k8s へ移すときに、Cloudflare 経由の Google OAuth に置き換える予定
@@ -381,6 +382,21 @@ TypeScript 製のバックエンド。web のモック API から移行済みで
 - フォントは現在 Google Fonts をブラウザから読み込んでいる（ビルドをネットワーク非依存に
   するため `next/font` は使っていない）。本番では woff2 を `public/fonts` に置いて
   自前配信に切り替える
+
+## セキュリティ
+
+決めた理由は [ADR 0013](adr/0013-security-baseline.md)。
+
+- **別サイトからの書き込み (`apps/api/src/security.ts`)**: `Sec-Fetch-Site`、無ければ `Origin` と
+  ホスト（web が渡す `X-Forwarded-Host`）を見て 403 で断る
+- **本文の大きさ**: アップロード以外は 100KB、アップロードは `MAX_UPLOAD_MB` などの上限で 413。
+  アップロードは、本文をメモリに溜める前にログインを確かめる
+- **入力の値**: PostgreSQL が扱えない値（NUL 文字など）は 500 ではなく 400 にする。
+  ログには SQL と原因だけを出し、パラメータは出さない（`logError`）
+- **ヘッダー**: web の画面には CSP・`X-Frame-Options` など（`apps/web/next.config.ts`）、api の応答には
+  `nosniff` と、明示が無ければ `Cache-Control: no-store` を付ける。外部の画像の取得先を増やすときは CSP にも足す
+- **公開する前に要ること**: `DEMO_LOGIN` を無効のままにする、`COOKIE_SECURE=true`、HSTS（HTTPS を
+  終端するところで付ける）、リクエスト数の制限（未実装。ログイン・投稿・コメントに上限が無い）
 
 ## 運用上の考慮
 
