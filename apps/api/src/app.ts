@@ -1,9 +1,9 @@
 // Hono アプリ本体。DB を受け取るので、テストや別のランタイム（Workers）からも組み立てられる。
 
-import { Hono, type Context } from "hono";
-import { bodyLimit } from "hono/body-limit";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { logger } from "hono/logger";
+import { secureHeaders } from "hono/secure-headers";
 import { sql } from "drizzle-orm";
 import type { Db } from "./db/client";
 import { getClip, getGame, listClips, listGames } from "./queries";
@@ -13,9 +13,9 @@ import { addRecruit, addRecruitComment, getRecruit, listRecruitComments, listRec
 import { decodeCursor, parseLimit } from "./comment-page";
 import { searchUsers, suggest } from "./search";
 import { removeTag, setTags } from "./tags";
-import { MAX_CLIP_COMMENT_LENGTH } from "@gamingclipapp/shared";
+import { MAX_CLIP_COMMENT_LENGTH, RECRUIT_LIMITS, type User } from "@gamingclipapp/shared";
 import { deleteClip, replaceThumbnail, updateClip } from "./clip-edit";
-import { MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES, config } from "./config";
+import { MAX_JSON_BYTES, MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES, config } from "./config";
 import { HttpError } from "./errors";
 import { serveMedia } from "./media";
 import { parseCreateBody, parsePatchBody, readJsonObject } from "./playlist-input";
@@ -30,9 +30,13 @@ import { addClipComment, deleteClipComment, recordView, setLike } from "./social
 import { createClipFromForm } from "./uploads";
 import { currentUser, listUsers, login, logout } from "./session";
 import { likedClipIds, listClipComments, listLikedClips } from "./social";
-
-// 募集まわりの入力の上限（DB に無制限の文字列を入れないための安全弁）
-const RECRUIT_LIMITS = { title: 100, body: 2000, rank: 50, positions: 10, position: 30, comment: 500 };
+import {
+  discardUnreadBody,
+  isInvalidInputError,
+  limitBody,
+  logError,
+  rejectCrossOriginWrites,
+} from "./security";
 
 // JSON ボディをオブジェクトとして読む。JSON でなければ undefined
 async function readObject(c: Context): Promise<Record<string, unknown> | undefined> {
@@ -43,6 +47,11 @@ async function readObject(c: Context): Promise<Record<string, unknown> | undefin
 }
 
 const VIEWER_COOKIE = "gca_viewer";
+/** 視聴者 ID の形（crypto.randomUUID）。Cookie は書き換えられるので、違う形のものは使わず振り直す */
+const VIEWER_KEY_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** ファイルを受け取るルート。本文の上限は、JSON のものではなくルートごとに決める */
+const UPLOAD_PATH_PATTERN = /^\/api\/clips(\/[^/]+\/thumbnail)?$/;
 
 // ログイン必須のルート用。未ログインなら 401 を投げる
 async function requireUser(db: Db, c: Context) {
@@ -52,8 +61,26 @@ async function requireUser(db: Db, c: Context) {
 }
 
 export function createApp(db: Db) {
-  const app = new Hono();
+  const app = new Hono<{ Variables: { user: User } }>();
   app.use(logger());
+  // HSTS は、HTTPS を終端するところ（Cloudflare や Ingress）で付ける
+  app.use(secureHeaders({ strictTransportSecurity: false }));
+  // 応答はログイン中のユーザーで変わるので、明示しない限り途中のキャッシュに残させない
+  app.use(async (c, next) => {
+    await next();
+    if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
+  });
+  app.use(discardUnreadBody);
+  app.use(rejectCrossOriginWrites);
+  const limitJson = limitBody(MAX_JSON_BYTES, "送信する内容が大きすぎます");
+  app.use((c, next) => (UPLOAD_PATH_PATTERN.test(c.req.path) ? next() : limitJson(c, next)));
+
+  // アップロードのルート用。limitBody は本文を（上限まで）メモリに溜めるので、
+  // 未ログインの大きな本文を溜めずに断れるよう、その前に置く
+  const requireLogin: MiddlewareHandler<{ Variables: { user: User } }> = async (c, next) => {
+    c.set("user", await requireUser(db, c));
+    await next();
+  };
 
   // プローブ用。liveness は DB に触らず、readiness は DB に繋がることまで見る
   app.get("/api/healthz", (c) => c.json({ status: "ok" }));
@@ -183,8 +210,8 @@ export function createApp(db: Db) {
     return c.json({ users: await searchUsers(db, c.req.query("q") ?? "") });
   });
 
-  // GET /api/users  デモユーザー一覧（モックログイン用）
-  app.get("/api/users", async (c) => c.json({ users: await listUsers(db) }));
+  // GET /api/users  デモユーザー一覧（デモログインの選択肢。無効なら全員の一覧は見せない）
+  app.get("/api/users", async (c) => c.json({ users: config.demoLogin ? await listUsers(db) : [] }));
 
   // GET /api/auth/me  現在のログインユーザー（未ログインなら user: null）
   app.get("/api/auth/me", async (c) => c.json({ user: (await currentUser(db, c)) ?? null }));
@@ -226,7 +253,7 @@ export function createApp(db: Db) {
       return c.json({ error: `本文は${RECRUIT_LIMITS.body}文字以内にしてください` }, 400);
     }
     const positions = Array.isArray(p?.positions)
-      ? p.positions.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim())
+      ? [...new Set(p.positions.filter((x) => typeof x === "string").map((x) => x.trim()))].filter(Boolean)
       : [];
     if (positions.length > RECRUIT_LIMITS.positions || positions.some((x) => x.length > RECRUIT_LIMITS.position)) {
       return c.json({ error: "募集ポジションが多すぎるか長すぎます" }, 400);
@@ -277,7 +304,7 @@ export function createApp(db: Db) {
   // 視聴者は匿名 ID の Cookie で区別し、同じ人が短時間に見直した分は数えない
   app.post("/api/clips/:id/view", async (c) => {
     let viewerKey = getCookie(c, VIEWER_COOKIE);
-    if (!viewerKey) {
+    if (!viewerKey || !VIEWER_KEY_PATTERN.test(viewerKey)) {
       viewerKey = crypto.randomUUID();
       setCookie(c, VIEWER_COOKIE, viewerKey, {
         httpOnly: true,
@@ -379,12 +406,10 @@ export function createApp(db: Db) {
   // PUT /api/clips/:id/thumbnail  サムネイル画像を差し替える（投稿者だけ、multipart/form-data の thumbnail）
   app.put(
     "/api/clips/:id/thumbnail",
-    bodyLimit({
-      maxSize: MAX_THUMBNAIL_BYTES + 1024 * 1024,
-      onError: (c) => c.json({ error: "ファイルサイズが大きすぎます" }, 413),
-    }),
+    requireLogin,
+    limitBody(MAX_THUMBNAIL_BYTES + 1024 * 1024, "ファイルサイズが大きすぎます"),
     async (c) => {
-      const user = await requireUser(db, c);
+      const user = c.get("user");
       const form = await c.req.formData().catch(() => {
         throw new HttpError("multipart/form-data で送信してください", 400);
       });
@@ -402,13 +427,11 @@ export function createApp(db: Db) {
   // POST /api/clips  クリップ投稿（要ログイン、multipart/form-data）
   app.post(
     "/api/clips",
-    bodyLimit({
-      // 動画 + サムネイル + フォームの余白
-      maxSize: MAX_UPLOAD_BYTES + MAX_THUMBNAIL_BYTES + 1024 * 1024,
-      onError: (c) => c.json({ error: "ファイルサイズが大きすぎます" }, 413),
-    }),
+    requireLogin,
+    // 動画 + サムネイル + フォームの余白
+    limitBody(MAX_UPLOAD_BYTES + MAX_THUMBNAIL_BYTES + 1024 * 1024, "ファイルサイズが大きすぎます"),
     async (c) => {
-      const user = await requireUser(db, c);
+      const user = c.get("user");
       const form = await c.req.formData().catch(() => {
         throw new HttpError("multipart/form-data で送信してください", 400);
       });
@@ -418,14 +441,15 @@ export function createApp(db: Db) {
 
   // GET /api/media/<clipId>/video.mp4  アップロードされた動画・サムネイルの配信（Range 対応）
   app.get("/api/media/*", (c) => {
-    const key = decodeURIComponent(c.req.path.slice("/api/media/".length));
-    return serveMedia(c, key);
+    // 使えるキーは英数字と記号だけなので、%xx のままなら serveMedia が 404 にする
+    return serveMedia(c, c.req.path.slice("/api/media/".length));
   });
 
   app.notFound((c) => c.json({ error: "見つかりません" }, 404));
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
-    console.error(err);
+    logError(`${c.req.method} ${c.req.path}`, err);
+    if (isInvalidInputError(err)) return c.json({ error: "入力内容が不正です" }, 400);
     return c.json({ error: "サーバーでエラーが発生しました" }, 500);
   });
 

@@ -2,6 +2,8 @@
 #   docker compose up --build
 # web: http://localhost:3000   api: http://localhost:4000/api/healthz
 # 開発用の設定なので、パスワードなどは本番では使わないこと。
+# パスワード無しで誰としてでもログインできるので、ポートは既定でこのマシンからだけ開ける。
+# 同じ LAN の端末（スマホなど）から見たいときだけ、BIND_HOST=0.0.0.0 docker compose up とする。
 
 services:
   db:
@@ -35,7 +37,7 @@ services:
       # アップロードした動画・サムネイル
       - api-data:/data
     ports:
-      - "4000:4000"
+      - "${BIND_HOST:-127.0.0.1}:4000:4000"
 
   web:
     build:
@@ -47,7 +49,7 @@ services:
     depends_on:
       - api
     ports:
-      - "3000:3000"
+      - "${BIND_HOST:-127.0.0.1}:3000:3000"
 
 volumes:
   db-data:

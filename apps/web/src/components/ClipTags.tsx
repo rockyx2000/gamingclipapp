@@ -29,10 +29,10 @@ export function ClipTags({ clipId, initialTags }: Props) {
 
   const handleRemove = async (tagged: User) => {
     setError(null);
-    const res = await fetch(`/api/clips/${clipId}/tags/${tagged.id}`, { method: "DELETE" });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(data.error ?? "タグを外せませんでした");
+    const res = await fetch(`/api/clips/${clipId}/tags/${tagged.id}`, { method: "DELETE" }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    if (!res?.ok) {
+      setError(data?.error ?? "タグを外せませんでした");
       return;
     }
     setTags(data.tags);

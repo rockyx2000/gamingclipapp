@@ -157,6 +157,10 @@ export async function exportClip(
     const mixed = await buildMixedAudio(file, edit);
     onProgress?.(AUDIO_PROGRESS_SHARE);
 
+    if (mixed && !(await canAddBgm())) {
+      throw new Error("このブラウザでは音声を加工できません。Chrome / Edge の最新版をお使いください。");
+    }
+
     const audioSource = mixed
       ? new AudioBufferSource({ codec: "aac", quality: QUALITY_MEDIUM })
       : null;
@@ -169,15 +173,22 @@ export async function exportClip(
       conversion.onProgress = (progress) =>
         onProgress(AUDIO_PROGRESS_SHARE + progress * (1 - AUDIO_PROGRESS_SHARE));
     }
-    await Promise.all([
-      conversion.execute(),
-      (async () => {
-        if (audioSource && mixed) {
-          await audioSource.add(mixed);
-          audioSource.close();
-        }
-      })(),
-    ]);
+    try {
+      await Promise.all([
+        conversion.execute(),
+        (async () => {
+          if (audioSource && mixed) {
+            await audioSource.add(mixed);
+            audioSource.close();
+          }
+        })(),
+      ]);
+    } catch (err) {
+      // 音声だけが失敗しても映像の変換は続く。止めないと、後から届く進捗で画面が「書き出し中」に戻る
+      conversion.onProgress = undefined;
+      await conversion.cancel();
+      throw err;
+    }
     await output.finalize();
   }
 

@@ -144,7 +144,7 @@ export default function UploadPage() {
   useEffect(() => {
     fetch("/api/games")
       .then((res) => res.json())
-      .then((data) => setGames(data.games))
+      .then((data) => setGames(data.games ?? []))
       .catch(() => setGames([]));
   }, []);
 
@@ -344,7 +344,7 @@ export default function UploadPage() {
           ),
         );
       }
-      form.append("durationSec", String(Math.round(exported.lengthSec)));
+      form.append("durationSec", String(Math.max(1, Math.round(exported.lengthSec))));
 
       setPhase({ kind: "uploading", progress: 0 });
       const { status, body } = await uploadClip(form, (p) => {
@@ -493,7 +493,7 @@ export default function UploadPage() {
             <Button
               variant="contained"
               size="large"
-              disabled={busy || thumbnailBusy || !details.title || !details.gameId}
+              disabled={busy || thumbnailBusy || !details.title.trim() || !details.gameId}
               onClick={handleSubmit}
             >
               投稿する

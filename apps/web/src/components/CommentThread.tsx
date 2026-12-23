@@ -19,6 +19,7 @@ import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { apiErrorMessage } from "@/lib/error-message";
 import { COMMENTS_PAGE_SIZE, type Comment, type CommentPage, type User } from "@/lib/types";
 import { timeAgo } from "@/lib/format";
 import { displaySx } from "@/theme";
@@ -95,7 +96,7 @@ export function CommentThread({
         setNextCursor(page.nextCursor);
       })
       .catch((err: Error) => {
-        if (err.name !== "AbortError") setLoadError(err.message);
+        if (err.name !== "AbortError") setLoadError(apiErrorMessage(err));
       });
     return () => controller.abort();
   }, [fetchPage]);
@@ -119,7 +120,7 @@ export function CommentThread({
       });
       setNextCursor(page.nextCursor);
     } catch (err) {
-      setError((err as Error).message);
+      setError(apiErrorMessage(err));
     } finally {
       setLoadingMore(false);
     }
@@ -158,7 +159,7 @@ export function CommentThread({
       changeTotal(-1);
       setBody(text);
       setFocused(true);
-      setError((err as Error).message);
+      setError(apiErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -171,17 +172,17 @@ export function CommentThread({
     const index = (comments ?? []).findIndex((c) => c.id === comment.id);
     setComments((prev) => (prev ?? []).filter((c) => c.id !== comment.id));
     changeTotal(-1);
-    const res = await fetch(deleteUrl(comment), { method: "DELETE" });
-    if (!res.ok) {
+    const res = await fetch(deleteUrl(comment), { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) {
       // 失敗したら元の位置に戻す
-      const data = await res.json().catch(() => ({}));
+      const data = await res?.json().catch(() => null);
       setComments((prev) => {
         const next = [...(prev ?? [])];
         next.splice(Math.max(index, 0), 0, comment);
         return next;
       });
       changeTotal(1);
-      setError(data.error ?? "削除に失敗しました");
+      setError(data?.error ?? "削除に失敗しました");
     }
   };
 

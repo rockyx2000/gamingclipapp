@@ -17,6 +17,7 @@ import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { apiErrorMessage } from "@/lib/error-message";
 import { captureThumbnail } from "@/lib/video-probe";
 import {
   DetailsStep,
@@ -171,7 +172,7 @@ export function EditClipForm({ clip, games }: { clip: ClipWithGame; games: Game[
       router.push(`/clips/${clip.id}`);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存できませんでした");
+      setError(apiErrorMessage(err, "保存できませんでした"));
       setSaving(false);
     }
   };
@@ -185,7 +186,7 @@ export function EditClipForm({ clip, games }: { clip: ClipWithGame; games: Game[
       router.refresh();
     } catch (err) {
       setConfirmDelete(false);
-      setError(err instanceof Error ? err.message : "削除できませんでした");
+      setError(apiErrorMessage(err, "削除できませんでした"));
       setDeleting(false);
     }
   };

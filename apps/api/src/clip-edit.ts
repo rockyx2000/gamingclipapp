@@ -7,10 +7,11 @@ import {
   MAX_CLIP_TITLE_LENGTH,
   type ClipWithGame,
 } from "@gamingclipapp/shared";
-import { IMAGE_EXTENSIONS, MAX_THUMBNAIL_BYTES } from "./config";
+import { MAX_THUMBNAIL_BYTES } from "./config";
 import type { Db } from "./db/client";
 import { clips, games } from "./db/schema";
 import { HttpError } from "./errors";
+import { imageExtension } from "./file-type";
 import { getClip } from "./queries";
 import { getStorage } from "./storage";
 
@@ -89,7 +90,7 @@ export async function replaceThumbnail(
   if (!(file instanceof File) || file.size === 0) {
     throw new HttpError("サムネイル画像を選択してください", 400);
   }
-  const ext = IMAGE_EXTENSIONS[file.type];
+  const ext = await imageExtension(file);
   if (!ext) throw new HttpError("サムネイルは JPEG / PNG / WebP の画像を選んでください", 400);
   if (file.size > MAX_THUMBNAIL_BYTES) {
     throw new HttpError(`サムネイルは${Math.floor(MAX_THUMBNAIL_BYTES / 1024 / 1024)}MB以下にしてください`, 413);

@@ -12,6 +12,7 @@ import DialogTitle from "@mui/material/DialogTitle";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import { apiErrorMessage } from "@/lib/error-message";
 import type { PlaylistVisibility } from "@/lib/types";
 
 export interface PlaylistFormValue {
@@ -51,7 +52,7 @@ function FormBody({ dialogTitle, submitLabel, initial, onClose, onSubmit }: Prop
     try {
       await onSubmit(value);
     } catch (err) {
-      setError((err as Error).message);
+      setError(apiErrorMessage(err));
       setSubmitting(false);
     }
   };

@@ -18,7 +18,8 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   const cookieStore = await cookies();
   const cookie = FORWARDED_COOKIES.flatMap((name) => {
     const value = cookieStore.get(name)?.value;
-    return value ? [`${name}=${value}`] : [];
+    // cookies() は値をデコードして返すので、元に戻す（";" などで別の Cookie に化けないように）
+    return value ? [`${name}=${encodeURIComponent(value)}`] : [];
   }).join("; ");
   if (cookie) headers.set("Cookie", cookie);
   return fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store", redirect: "manual" });
@@ -48,21 +49,33 @@ const PASSTHROUGH_HEADERS = [
  * 動画のアップロードや Range 付きの配信も通る。ステータスと Set-Cookie も引き継ぐので、
  * ブラウザは今までどおり web の /api/... だけを見ていればよい。
  */
-export async function proxyToApi(request: Request, path?: string): Promise<Response> {
+export async function proxyToApi(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   const headers = new Headers();
-  for (const name of ["content-type", "range"]) {
+  // sec-fetch-site と origin は、別サイトからの書き込みを api が断るために使う
+  for (const name of ["content-type", "range", "sec-fetch-site", "origin"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const res = await apiFetch(path ?? `${url.pathname}${url.search}`, {
-    method: request.method,
-    headers,
-    body: hasBody ? request.body : undefined,
-    // ストリームを本文に渡すときに必要（Node の fetch）
-    ...(hasBody && { duplex: "half" }),
-  } as RequestInit);
+  // api から見た Host は api 自身になるので、ブラウザから見えているホストを別に伝える
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (host) headers.set("x-forwarded-host", host);
+
+  let res: Response;
+  try {
+    res = await apiFetch(`${url.pathname}${url.search}`, {
+      method: request.method,
+      headers,
+      body: hasBody ? request.body : undefined,
+      // ストリームを本文に渡すときに必要（Node の fetch）
+      ...(hasBody && { duplex: "half" }),
+    } as RequestInit);
+  } catch (err) {
+    // api に繋がらない（起動中・停止中など）。画面は { error } をそのまま出せる
+    console.error(`api への転送に失敗しました: ${request.method} ${url.pathname}`, err);
+    return Response.json({ error: "サーバーに接続できません。時間をおいて試してください" }, { status: 502 });
+  }
 
   const out = new Headers();
   for (const name of PASSTHROUGH_HEADERS) {

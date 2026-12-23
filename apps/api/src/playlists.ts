@@ -174,9 +174,13 @@ export async function updatePlaylist(
         .select({ clipId: playlistClips.clipId })
         .from(playlistClips)
         .where(eq(playlistClips.playlistId, id));
-      const a = current.map((r) => r.clipId).sort().join(",");
-      const b = [...patch.clipIds].sort().join(",");
-      if (a !== b) throw new HttpError("並べ替えでは追加・削除できません", 400);
+      const members = new Set(current.map((r) => r.clipId));
+      const wanted = new Set(patch.clipIds);
+      const sameMembers =
+        patch.clipIds.length === members.size &&
+        wanted.size === members.size &&
+        patch.clipIds.every((clipId) => members.has(clipId));
+      if (!sameMembers) throw new HttpError("並べ替えでは追加・削除できません", 400);
       for (const [position, clipId] of patch.clipIds.entries()) {
         await tx
           .update(playlistClips)

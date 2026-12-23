@@ -157,6 +157,16 @@ export const MAX_CLIP_DESCRIPTION_LENGTH = 2000;
 /** クリップへのコメント本文の上限（文字数） */
 export const MAX_CLIP_COMMENT_LENGTH = 500;
 
+/** 募集まわりの入力の上限（文字数。positions だけは個数で、1 個の文字数は position） */
+export const RECRUIT_LIMITS = {
+  title: 100,
+  body: 2000,
+  rank: 50,
+  positions: 10,
+  position: 30,
+  comment: 500,
+} as const;
+
 export interface RecruitWithGame extends RecruitPost {
   game: Game;
 }

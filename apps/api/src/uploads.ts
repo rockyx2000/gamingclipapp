@@ -8,16 +8,13 @@ import {
   type ClipWithGame,
   type User,
 } from "@gamingclipapp/shared";
-import {
-  IMAGE_EXTENSIONS,
-  MAX_THUMBNAIL_BYTES,
-  MAX_UPLOAD_BYTES,
-  VIDEO_EXTENSIONS,
-} from "./config";
+import { MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES } from "./config";
 import type { Db } from "./db/client";
 import { clips, clipTags, games } from "./db/schema";
 import { HttpError } from "./errors";
+import { imageExtension, videoExtension } from "./file-type";
 import { getClip } from "./queries";
+import { logError } from "./security";
 import { resolveTags } from "./tags";
 import { getStorage } from "./storage";
 
@@ -57,16 +54,16 @@ export async function createClipFromForm(db: Db, form: FormData, uploader: User)
   if (!(video instanceof File) || video.size === 0) {
     throw new HttpError("動画ファイルを選択してください", 400);
   }
-  const ext = VIDEO_EXTENSIONS[video.type];
+  const ext = await videoExtension(video);
   if (!ext) throw new HttpError("対応していない動画形式です（mp4 / webm / mov）", 400);
   if (video.size > MAX_UPLOAD_BYTES) {
     throw new HttpError(`ファイルサイズは${mb(MAX_UPLOAD_BYTES)}MB以下にしてください`, 413);
   }
 
   // サムネイルは任意。指定が無ければプレースホルダー画像を使う
-  let thumbExt: string | null = null;
+  let thumbExt: string | undefined;
   if (thumbnail instanceof File && thumbnail.size > 0) {
-    thumbExt = IMAGE_EXTENSIONS[thumbnail.type] ?? null;
+    thumbExt = await imageExtension(thumbnail);
     if (!thumbExt) throw new HttpError("サムネイルは JPEG / PNG / WebP の画像を選んでください", 400);
     if (thumbnail.size > MAX_THUMBNAIL_BYTES) {
       throw new HttpError(`サムネイルは${mb(MAX_THUMBNAIL_BYTES)}MB以下にしてください`, 413);
@@ -121,7 +118,7 @@ export async function createClipFromForm(db: Db, form: FormData, uploader: User)
   } catch (err) {
     // 途中で失敗したら保存済みのファイルを残さない
     await storage.deletePrefix(id).catch(() => {});
-    console.error("クリップの保存に失敗しました", err);
+    logError("クリップの保存に失敗しました", err);
     throw new HttpError("クリップの保存に失敗しました", 500);
   }
   const clip = await getClip(db, id);

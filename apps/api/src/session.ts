@@ -1,7 +1,7 @@
 // 現在のユーザー（読み取り用）。web のモックと同じ Cookie（gca_session）のセッション ID を、
 // sessions テーブルで引く。セッションを作る（ログインする）処理はまだ移していない。
 
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lte, or } from "drizzle-orm";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import type { User } from "@gamingclipapp/shared";
@@ -10,6 +10,9 @@ import type { Db } from "./db/client";
 import { sessions, users } from "./db/schema";
 
 export const SESSION_COOKIE = "gca_session";
+
+/** これより前に作られたセッションは期限切れ（Cookie の期限と揃える） */
+const expiredBefore = () => new Date(Date.now() - SESSION_MAX_AGE_SEC * 1000);
 
 export async function currentUser(db: Db, c: Context): Promise<User | undefined> {
   const sessionId = getCookie(c, SESSION_COOKIE);
@@ -26,8 +29,7 @@ export async function currentUser(db: Db, c: Context): Promise<User | undefined>
     .where(
       and(
         eq(sessions.id, sessionId),
-        // Cookie の期限と揃える。期限切れの行は読まない
-        gt(sessions.createdAt, new Date(Date.now() - SESSION_MAX_AGE_SEC * 1000)),
+        gt(sessions.createdAt, expiredBefore()),
       ),
     );
   return row;
@@ -45,6 +47,12 @@ export async function login(db: Db, c: Context, username: string): Promise<User 
     .from(users)
     .where(eq(users.username, username));
   if (!user) return undefined;
+  // ログインし直す前のセッションと、期限の切れたセッション（全員分）を残さない
+  await db
+    .delete(sessions)
+    .where(
+      or(eq(sessions.id, getCookie(c, SESSION_COOKIE) ?? ""), lte(sessions.createdAt, expiredBefore())),
+    );
   const sessionId = crypto.randomUUID();
   await db.insert(sessions).values({ id: sessionId, userId: user.id });
   setCookie(c, SESSION_COOKIE, sessionId, {

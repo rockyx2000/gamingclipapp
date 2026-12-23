@@ -27,6 +27,7 @@ import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import PublicIcon from "@mui/icons-material/Public";
 import ShareIcon from "@mui/icons-material/Share";
+import { apiErrorMessage } from "@/lib/error-message";
 import type { PlaylistWithClips } from "@/lib/types";
 import { formatDuration, formatViews, timeAgo } from "@/lib/format";
 import { displaySx } from "@/theme";
@@ -60,7 +61,7 @@ export function PlaylistDetail({ initial, isOwner }: Props) {
       if (!res.ok) throw new Error(data.error ?? "更新に失敗しました");
       setPlaylist(data.playlist);
     } catch (err) {
-      setError((err as Error).message);
+      setError(apiErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -82,13 +83,13 @@ export function PlaylistDetail({ initial, isOwner }: Props) {
 
   const handleDelete = async () => {
     setBusy(true);
-    const res = await fetch(`/api/playlists/${playlist.id}`, { method: "DELETE" });
-    if (res.ok) {
+    const res = await fetch(`/api/playlists/${playlist.id}`, { method: "DELETE" }).catch(() => null);
+    if (res?.ok) {
       router.push("/playlists");
       router.refresh();
     } else {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? "削除に失敗しました");
+      const data = await res?.json().catch(() => null);
+      setError(data?.error ?? "削除に失敗しました");
       setConfirmDelete(false);
       setBusy(false);
     }

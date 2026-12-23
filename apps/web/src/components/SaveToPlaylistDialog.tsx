@@ -21,6 +21,7 @@ import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import PublicIcon from "@mui/icons-material/Public";
+import { apiErrorMessage } from "@/lib/error-message";
 import type { PlaylistVisibility, PlaylistWithClips } from "@/lib/types";
 
 interface Props {
@@ -55,8 +56,8 @@ function SaveBody({ clipId }: { clipId: string }) {
         if (!res.ok) throw new Error(data.error ?? "読み込みに失敗しました");
         if (active) setPlaylists(data.playlists);
       })
-      .catch((err: Error) => {
-        if (active) setError(err.message);
+      .catch((err) => {
+        if (active) setError(apiErrorMessage(err));
       });
     return () => {
       active = false;
@@ -83,7 +84,7 @@ function SaveBody({ clipId }: { clipId: string }) {
       if (!res.ok) throw new Error(data.error ?? "保存に失敗しました");
       replace(data.playlist);
     } catch (err) {
-      setError((err as Error).message);
+      setError(apiErrorMessage(err));
     } finally {
       setBusyId(null);
     }
@@ -106,7 +107,7 @@ function SaveBody({ clipId }: { clipId: string }) {
       setTitle("");
       setVisibility("private");
     } catch (err) {
-      setError((err as Error).message);
+      setError(apiErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
