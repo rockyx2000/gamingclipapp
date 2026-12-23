@@ -10,6 +10,7 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 - PC では YouTube 風の視聴ページ、スマホでは Shorts 風の全画面縦スワイプ視聴になる（URL は同じ `/clips/:id`）
 - ゲームカテゴリ（ジャンル付き）での検索と、ゲームごとのチームメンバー募集掲示板を持つ
 - いいね・コメント・プレイリスト・再生数ランキング・急上昇フィードを持つ
+- プロフィールページ・フォロー・通知を持つ
 - アカウント機能を持つが、未ログインでも閲覧は可能
 
 ## 現在の構成
@@ -22,7 +23,7 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 ```
 
 - **web は状態を持たない**。データの読み書きはすべて apps/api を経由する。複数レプリカにしてよい
-- サーバーコンポーネントは `src/lib/games.ts`・`clips.ts`・`recruits.ts`・`auth.ts` の
+- サーバーコンポーネントは `src/lib/games.ts`・`clips.ts`・`recruits.ts`・`profiles.ts`・`auth.ts` の
   api クライアントで読む。リクエストの Cookie（`gca_session`、`gca_viewer`）は api に引き継ぐ
   （`src/lib/api.ts`）。`API_URL` の既定は `http://localhost:4000`
 - ブラウザからの `/api/...` は、`src/app/api/[...path]/route.ts` が api へそのまま転送する
@@ -39,7 +40,7 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 | メソッド | パス | 説明 |
 |---|---|---|
 | GET | `/api/healthz` | ヘルスチェック（K8s プローブ用） |
-| GET | `/api/clips?game=&q=` | クリップ一覧（フィルタ可） |
+| GET | `/api/clips?game=&q=&user=` | クリップ一覧（ゲーム・検索語・投稿者のユーザー名で絞り込み可） |
 | PATCH | `/api/clips/:id` | タイトル・説明・ゲームを編集（投稿者だけ。渡した項目だけ変わる） |
 | PUT | `/api/clips/:id/thumbnail` | サムネイル画像を差し替える（投稿者だけ、multipart の `thumbnail`） |
 | DELETE | `/api/clips/:id` | クリップを削除（投稿者だけ。いいね・コメント・タグ・再生記録・プレイリストの中身は DB で一緒に消え、ファイルも消す） |
@@ -68,10 +69,21 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 | DELETE | `/api/playlists/:id/clips/:clipId` | プレイリストから外す（持ち主のみ） |
 | GET | `/api/games?q=&genre=` | ゲーム一覧・検索（ジャンルで絞り込み可） |
 | GET | `/api/games/:slug` | ゲーム詳細 |
-| GET | `/api/recruits?game=` | 募集一覧 |
+| GET | `/api/recruits?game=&user=` | 募集一覧（ゲーム・募集した人のユーザー名で絞り込み可） |
 | POST | `/api/recruits` | 募集投稿（要ログイン） |
 | GET | `/api/recruits/:id` | 募集詳細 |
+| PATCH | `/api/recruits/:id` | 内容の編集と、締め切り・再開（`status` を `closed` / `open` に）。募集した人だけ。渡した項目だけ変わる |
+| DELETE | `/api/recruits/:id` | 募集を削除（募集した人だけ。コメントも消える） |
 | POST | `/api/recruits/:id/comments` | コメント投稿（要ログイン） |
+| GET | `/api/profiles/:username` | プロフィール（`{ profile }`。自己紹介、クリップ・フォロワー・フォロー中の数、`followedByMe`） |
+| GET | `/api/profiles/:username/playlists` | その人が公開しているプレイリスト（本人が見ても公開分だけ） |
+| GET | `/api/profiles/:username/followers`、`/following` | フォロワーと、フォローしている人（`{ users }`） |
+| PUT / DELETE | `/api/profiles/:username/follow` | フォローする / 外す（要ログイン、冪等。`{ following, followerCount }` を返す） |
+| PATCH | `/api/me/profile` | 自分の表示名・自己紹介を変える（要ログイン。渡した項目だけ変わる） |
+| GET | `/api/me/following/clips` | フォローしている人のクリップ（新しい順、要ログイン） |
+| GET | `/api/notifications?limit=&cursor=` | 自分への通知（新しい順、20 件ずつ。`{ notifications, nextCursor }`、要ログイン） |
+| GET | `/api/notifications/unread-count` | 未読の通知の数（`{ count }`、要ログイン） |
+| POST | `/api/notifications/read` | `{ until }` の時刻までに届いた通知を既読にし、残りの未読の数を返す（要ログイン） |
 | GET | `/api/users` | デモユーザー一覧（デモログインが無効なら空） |
 | POST | `/api/auth/login` | デモログイン（ユーザー名のみ） |
 | POST | `/api/auth/logout` | ログアウト |
@@ -86,7 +98,9 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 - `Clip` - 動画クリップ（`durationSec` は `MAX_CLIP_DURATION_SEC` = 60 以下）。
   API が返す `views` / `likes` は保存値に記録分を足した現在の数
 - `Playlist` - プレイリスト（`clipIds` が再生順。`visibility` は `public` / `private`）
-- `RecruitPost` - メンバー募集投稿（`Comment` の配列を持つ）
+- `RecruitPost` - メンバー募集投稿（`Comment` の配列を持つ。`status` は `open` / `closed`）
+- `UserProfile` - プロフィールページの内容（`User` に自己紹介と数を足したもの）
+- `Notification` - 通知（`type` は `comment` / `mention` / `tag` / `like` / `follow`）
 
 ## 視聴ページのレスポンシブ切り替え
 
@@ -140,11 +154,42 @@ playlists / playlist_clips (position で再生順)
   削除できるのは書いた本人とクリップの投稿者
 - **プレイリスト**: 視聴ページの「保存」からチェックで追加・削除し、その場で新規作成もできる。
   `/playlists` が一覧（先頭に「高く評価したクリップ」= いいね一覧）、
-  `/playlists/:id` が詳細で、持ち主は編集・削除・並べ替えができる。
+  `/playlists/:id` が詳細で、持ち主は編集・削除・並べ替えができる。公開のものは、持ち主の
+  プロフィールページにも並ぶ。
   非公開のものは持ち主以外には 404 を返し、存在も漏らさない
 - **プレイリスト再生**: `/clips/:id?list=<プレイリスト ID>` で開くと、PC は右側に一覧を出し
   最後まで見たら次のクリップへ進む。スマホはプレイリストの順にスワイプする
 - **制限事項**: Cookie を消せば再生を数え直せる。本番では IP やログインユーザーも合わせて判定する
+
+## プロフィール・フォロー・通知・募集の管理
+
+決めた理由は [ADR 0014](adr/0014-profiles-follows-notifications.md)。
+
+```
+users.bio                                                    自己紹介
+follows        (follower_id, followee_id, created_at)        フォロー
+notifications  (id, recipient_id, actor_id, type, clip_id, clip_comment_id,
+                recruit_id, recruit_comment_id, read_at, created_at)
+```
+
+- **プロフィール（`/users/:username`）**: クリップ・公開プレイリスト・募集をタブで並べる。ログイン不要。
+  本人には「プロフィールを編集」（表示名 30 文字、自己紹介 300 文字まで）、ほかの人にはフォローボタンを
+  出す。ユーザー名は URL とメンションに使うので変えられない。投稿者・コメントを書いた人・メンション・
+  タグ・プレイリストの持ち主の名前（`UserLink`）から移れる。クリップや募集のカードは全体が 1 つの
+  リンクなので、カードの中の名前はリンクにしていない
+- **フォロー**: プロフィールと PC の視聴ページにボタンがある（`useFollow`。いいねと同じ楽観的更新）。
+  `/following` は、フォローしている人のクリップだけを新しい順に並べる
+- **通知**: 元になった操作と同じトランザクションで作る（`notifications.ts` の `notify`）。
+  自分の操作で自分に届くものは作らない
+  - 届くもの: 自分のクリップか募集へのコメント、コメントでのメンション、タグ付け、いいね、フォロー。
+    自分のクリップのコメントで自分が呼ばれたときは、メンションの 1 件だけにする
+  - 取り消し（いいね・フォロー・タグを外す）で通知も消す。コメント・クリップ・募集が消えたときは、
+    外部キーの連鎖で一緒に消える。タグの位置を直しただけでは、通知し直さない
+  - **ベル（`NotificationBell`）**: 未読の数を 60 秒ごと（タブを見ている間だけ）と、ページを移ったとき・
+    タブに戻ったときに読む。押すと一覧を開き、いちばん新しい通知の時刻までを既読にする
+    （開いたあとに届いた分は未読のまま残る）
+- **募集の管理**: 募集した人の詳細ページにだけ、締め切り・再開・編集（`/recruits/:id/edit`）・削除を出す。
+  締め切った後もコメントはできる（決まった相手との連絡に使うため）
 
 ## 検索サジェスト・コメント欄・メンション・タグ付け・ホバー再生
 
@@ -165,7 +210,7 @@ playlists / playlist_clips (position で再生順)
   `mentions`（ユーザー ID）に保存して、`mentions: User[]` として返す（1 コメント 10 人まで、
   大文字小文字は区別しない）。表示（`CommentBody`）は、`mentions` にある `@名前` だけを強調し、
   実在しない `@xxx` やメールアドレスの `@` はただの文字のまま。
-  **通知は無い**（呼ばれた人に知らせる仕組みは未実装）。プロフィールページも無いので、リンクにはしていない
+  押すとその人のプロフィールページへ移る。呼ばれた人には通知が届く
 - **タグ付け（Instagram 風）**: 映像の上の位置にユーザーのタグを付ける。位置は映像のコマに対する
   割合（`x`, `y`、0〜1、左上が原点）で `clip_tags` に保存する。割合なので、画面の大きさや映像の
   縦横比（黒帯の有無）が違っても、同じ人の上に出る。表示するときは、まず映像が実際に映っている長方形
@@ -175,7 +220,7 @@ playlists / playlist_clips (position で再生順)
     ユーザーを検索して付ける（`UserSearchField`、10 人まで、自分は除く）。札はドラッグで動かせ、
     × で外せる。黒帯の上のクリックは無視する。頭出しは、タグ付けを始める前にプレイヤーで済ませる
   - **視聴ページ**: 映像の左上の人物アイコン（`TagToggle`）で、札を出したり隠したりする
-    （Instagram と同じく、押したときだけ出す。札の名前は表示専用）。ページには「タグ付けされた
+    （Instagram と同じく、押したときだけ出す。札の名前はプロフィールへのリンク）。ページには「タグ付けされた
     ユーザー」の一覧も出し、付けられた本人は、そこから自分のタグを外せる（`ClipTags`）。
     スマホのフィードでは、右側のボタン列に「タグ」ボタンが出る
   - **api**: 投稿の `tags` は `[{ "username", "x", "y" }]` の JSON 配列。位置が 0〜1 の外、
@@ -184,7 +229,7 @@ playlists / playlist_clips (position で再生順)
     黙って全部消えない）、`DELETE /api/clips/:id/tags/:userId` で 1 人外す（投稿者か本人）。
     タグは一覧・ランキング・急上昇・いいね・プレイリストなど、すべてのクリップの返り値に付く
     （スマホのフィードでも出せるように、1 回の問い合わせでまとめて引く）
-  - **通知は無い**。投稿後のタグの付け直しは、編集画面でする（下記）
+  - タグ付けされた人には通知が届く。投稿後のタグの付け直しは、編集画面でする（下記）
 - **サムネイルのホバー再生（`HoverPreview`）**: クリップカード・一覧の行・プレイリストの一覧で、
   サムネイルにマウスを乗せて 350ms たつと、動画の最初の 5 秒を無音で再生する。再生が始まったら
   サムネイルと入れ替え、5 秒たつ（または読み込みに失敗する）とサムネイルに戻る。外してもう一度乗せると
@@ -338,7 +383,8 @@ TypeScript 製のバックエンド。web のモック API から移行済みで
   他のコンテナを止めてからビルドするか、VM のメモリを増やす
 - **開発用シードの注意**: 見せかけの再生履歴（`clip_views_hourly.seeded = true`）は「いま」を
   基準に作るので、シードを流すたびに作り直す（`seeded = false` の本物の記録には触らない）。
-  docker compose は api の起動のたびにシードを流す
+  docker compose は api の起動のたびにシードを流す。クリップ・募集・コメントを入れるのは空の DB に
+  最初に流したときだけなので、画面から消した見本が次の起動で戻ることはない
 
 ### 構成
 
