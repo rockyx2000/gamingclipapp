@@ -1,7 +1,7 @@
 "use client";
 
 // コメント用の入力欄。「@」に続けて打つとユーザーの候補が出て、選ぶと @ユーザー名 を入れる。
-// 候補は /api/users/search（要ログイン）から取る。ログインしていない人には使わせない前提。
+// 候補は /api/users/search から取る。「@」だけのときの候補はログインした人にだけ返るので、その前提で使う。
 
 import { useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import Avatar from "@mui/material/Avatar";

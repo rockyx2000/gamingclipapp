@@ -1,7 +1,7 @@
 "use client";
 
 // ユーザーを 1 人検索して選ぶ入力欄（タグ付けで、映像のクリックした位置に付ける人を選ぶ用）。
-// 候補は /api/users/search（要ログイン）から取る。選んだら onSelect が呼ばれる。
+// 候補は /api/users/search から取る（空のうちは先頭から並ぶ）。選んだら onSelect が呼ばれる。
 
 import { useState } from "react";
 import Autocomplete from "@mui/material/Autocomplete";

@@ -53,8 +53,8 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 | POST | `/api/clips/:id/comments` | コメント投稿（要ログイン、`{ body }`、500 文字以内。本文の `@ユーザー名` は `mentions` に解決して返す） |
 | PUT | `/api/clips/:id/tags` | 映像の上のタグを入れ替える（投稿者だけ、`{ tags: [{ username, x, y }] }`） |
 | DELETE | `/api/clips/:id/tags/:userId` | タグを外す（投稿者か、タグ付けされた本人） |
-| GET | `/api/search/suggest?q=` | 検索サジェスト（`{ games, clips }`、各 5 件） |
-| GET | `/api/users/search?q=` | ユーザー検索（`@` メンション・タグ付けの候補。要ログイン） |
+| GET | `/api/search/suggest?q=` | 検索サジェスト（`{ games, clips, users }`、各 5 件） |
+| GET | `/api/users/search?q=` | ユーザー検索（8 人まで。検索結果のページと、`@` メンション・タグ付けの候補）。`q` が空のときの一覧はログインした人だけ |
 | GET | `/api/recruits/:id/comments?limit=&cursor=` | 募集のコメント一覧（クリップと同じ形） |
 | DELETE | `/api/clips/:id/comments/:commentId` | コメント削除（書いた本人かクリップの投稿者） |
 | GET | `/api/ranking?period=&game=` | 再生数ランキング（`period` は `day` / `week` / `month` / `all`） |
@@ -194,10 +194,12 @@ notifications  (id, recipient_id, actor_id, type, clip_id, clip_comment_id,
 ## 検索サジェスト・コメント欄・メンション・タグ付け・ホバー再生
 
 - **検索サジェスト（`SearchBox`）**: ヘッダーの検索欄に入力すると、200ms 止まってから
-  `GET /api/search/suggest?q=` を呼び、ゲーム名とクリップのタイトルを候補に出す（前方一致が先、
+  `GET /api/search/suggest?q=` を呼び、ゲーム名・ユーザー・クリップのタイトルを候補に出す（前方一致が先、
   各 5 件。`%` や `_` はただの文字として検索する）。↑↓ で候補を移動、Enter で開く、Esc で閉じる。
-  候補を選ばずに Enter ならこれまでどおりキーワード検索（`/?q=`）。古い応答は捨てる
-  （`useDebouncedFetch`）
+  候補を選ばずに Enter ならキーワード検索（`/?q=`）。古い応答は捨てる（`useDebouncedFetch`）
+- **検索結果（`/?q=`）**: 当てはまるユーザー（8 人まで。いなければ欄ごと出さない）と、クリップを並べる。
+  ユーザーは、ユーザー名と表示名の部分一致で探す（ユーザー名の前方一致、表示名の前方一致、それ以外の順）。
+  先頭の `@` は外して探すので、`@hanako` でも見つかる。プロフィールは元々だれでも見られるので、ログインは要らない
 - **コメント欄の非同期化（`CommentThread`）**: クリップと募集で共用する。
   ページの表示を待たせないよう、視聴ページはコメントを読み込まずに描画し、開いたあとにブラウザから
   1 ページ目（20 件）を読む（読み込み中はスケルトン）。続きは「もっと見る」で、

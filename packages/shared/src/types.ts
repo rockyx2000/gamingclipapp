@@ -146,6 +146,7 @@ export interface NotificationPage {
 export interface SearchSuggestions {
   games: Pick<Game, "id" | "slug" | "name" | "genre">[];
   clips: { id: string; title: string; gameName: string }[];
+  users: User[];
 }
 
 export type RecruitStatus = "open" | "closed";

@@ -217,13 +217,14 @@ export function createApp(db: Db) {
     return c.json({ recruit });
   });
 
-  // GET /api/search/suggest?q=  ヘッダーの検索欄の候補（ゲームとクリップ）
+  // GET /api/search/suggest?q=  ヘッダーの検索欄の候補（ゲーム・クリップ・ユーザー）
   app.get("/api/search/suggest", async (c) => c.json(await suggest(db, c.req.query("q") ?? "")));
 
-  // GET /api/users/search?q=  ユーザーの検索（@メンション・タグ付けの候補。要ログイン）
+  // GET /api/users/search?q=  ユーザーの検索（検索結果のページと、@メンション・タグ付けの候補）。
+  // q が空のときに先頭から並べるのは、候補を選ぶ人（ログイン中）にだけ
   app.get("/api/users/search", async (c) => {
-    await requireUser(db, c);
-    return c.json({ users: await searchUsers(db, c.req.query("q") ?? "") });
+    const listWhenEmpty = (await currentUser(db, c)) !== undefined;
+    return c.json({ users: await searchUsers(db, c.req.query("q") ?? "", { listWhenEmpty }) });
   });
 
   // GET /api/profiles/:username  プロフィール（ログイン不要。followedByMe は見ている人によって変わる）

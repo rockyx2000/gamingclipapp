@@ -1,11 +1,12 @@
 "use client";
 
-// ヘッダーの検索欄。入力に合わせて、ゲームとクリップの候補を出す（/api/search/suggest）。
-// 候補を選ぶとそのゲーム・クリップへ、Enter だけならキーワード検索（/?q=）へ進む。
+// ヘッダーの検索欄。入力に合わせて、ゲーム・ユーザー・クリップの候補を出す（/api/search/suggest）。
+// 候補を選ぶとそのページへ、Enter だけならキーワード検索（/?q=）へ進む。
 // キーボードは ↑↓ で候補を移動、Esc で閉じる。スマホ幅では、虫眼鏡で開く形（searchOpen）。
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
 import InputBase from "@mui/material/InputBase";
@@ -23,15 +24,17 @@ import SportsEsportsIcon from "@mui/icons-material/SportsEsports";
 import type { SearchSuggestions } from "@/lib/types";
 import { colors } from "@/theme";
 import { useDebouncedFetch } from "./useDebouncedFetch";
+import { profileHref } from "./UserLink";
 
-const NO_SUGGESTIONS: SearchSuggestions = { games: [], clips: [] };
+const LABEL = "クリップ・ユーザーを検索";
+const NO_SUGGESTIONS: SearchSuggestions = { games: [], clips: [], users: [] };
 
 interface Option {
   key: string;
   label: string;
-  secondary?: string;
+  secondary: string;
   href: string;
-  kind: "game" | "clip";
+  icon: ReactNode;
 }
 
 interface Props {
@@ -55,24 +58,46 @@ export function SearchBox({ searchOpen, onClose }: Props) {
     NO_SUGGESTIONS,
     200,
   );
-  const options: Option[] = [
-    ...data.games.map((g) => ({
-      key: `g-${g.id}`,
-      label: g.name,
-      secondary: g.genre,
-      href: `/games/${g.slug}`,
-      kind: "game" as const,
-    })),
-    ...data.clips.map((c) => ({
-      key: `c-${c.id}`,
-      label: c.title,
-      secondary: c.gameName,
-      href: `/clips/${c.id}`,
-      kind: "clip" as const,
-    })),
-  ];
+  const groups: { title: string; options: Option[] }[] = [
+    {
+      title: "ゲーム",
+      options: data.games.map((g) => ({
+        key: `g-${g.id}`,
+        label: g.name,
+        secondary: g.genre,
+        href: `/games/${g.slug}`,
+        icon: <SportsEsportsIcon fontSize="small" />,
+      })),
+    },
+    {
+      title: "ユーザー",
+      options: data.users.map((u) => ({
+        key: `u-${u.id}`,
+        label: u.displayName,
+        secondary: `@${u.username}`,
+        href: profileHref(u),
+        icon: <Avatar src={u.avatarUrl} alt="" sx={{ width: 24, height: 24, ml: "-2px" }} />,
+      })),
+    },
+    {
+      title: "クリップ",
+      options: data.clips.map((c) => ({
+        key: `c-${c.id}`,
+        label: c.title,
+        secondary: c.gameName,
+        href: `/clips/${c.id}`,
+        icon: <PlayCircleIcon fontSize="small" />,
+      })),
+    },
+  ].filter((group) => group.options.length > 0);
+  const options = groups.flatMap((group) => group.options);
   const open = focused && q !== "" && options.length > 0;
   const active = open && highlight >= 0 && highlight < options.length ? highlight : -1;
+
+  // 候補が一覧の枠からはみ出しているときも、↑↓ で選んだものが見えるようにする
+  useEffect(() => {
+    if (active >= 0) document.getElementById(`search-option-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [active]);
 
   const go = (href: string) => {
     setFocused(false);
@@ -113,14 +138,10 @@ export function SearchBox({ searchOpen, onClose }: Props) {
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => go(option.href)}
       dense
+      // 上端に貼り付く見出しの下に隠れないように
+      sx={{ scrollMarginTop: 32 }}
     >
-      <ListItemIcon sx={{ minWidth: 36 }}>
-        {option.kind === "game" ? (
-          <SportsEsportsIcon fontSize="small" />
-        ) : (
-          <PlayCircleIcon fontSize="small" />
-        )}
-      </ListItemIcon>
+      <ListItemIcon sx={{ minWidth: 36 }}>{option.icon}</ListItemIcon>
       <ListItemText
         primary={option.label}
         secondary={option.secondary}
@@ -128,8 +149,6 @@ export function SearchBox({ searchOpen, onClose }: Props) {
       />
     </ListItemButton>
   );
-
-  const gameCount = data.games.length;
 
   return (
     <>
@@ -162,7 +181,7 @@ export function SearchBox({ searchOpen, onClose }: Props) {
         </IconButton>
         <InputBase
           inputRef={inputRef}
-          placeholder="クリップを検索"
+          placeholder={LABEL}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -176,7 +195,7 @@ export function SearchBox({ searchOpen, onClose }: Props) {
           autoComplete="off"
           autoFocus={searchOpen}
           inputProps={{
-            "aria-label": "クリップを検索",
+            "aria-label": LABEL,
             role: "combobox",
             "aria-autocomplete": "list",
             "aria-expanded": open,
@@ -196,10 +215,12 @@ export function SearchBox({ searchOpen, onClose }: Props) {
       >
         <Paper variant="outlined" sx={{ mt: 0.5, maxHeight: 420, overflowY: "auto" }}>
           <List id="search-suggestions" role="listbox" disablePadding>
-            {gameCount > 0 && <ListSubheader sx={{ lineHeight: "32px" }}>ゲーム</ListSubheader>}
-            {options.slice(0, gameCount).map((o, i) => renderOption(o, i))}
-            {data.clips.length > 0 && <ListSubheader sx={{ lineHeight: "32px" }}>クリップ</ListSubheader>}
-            {options.slice(gameCount).map((o, i) => renderOption(o, gameCount + i))}
+            {groups.map((group) => (
+              <Fragment key={group.title}>
+                <ListSubheader sx={{ lineHeight: "32px" }}>{group.title}</ListSubheader>
+                {group.options.map((option) => renderOption(option, options.indexOf(option)))}
+              </Fragment>
+            ))}
           </List>
         </Paper>
       </Popper>
