@@ -166,6 +166,12 @@ export function VideoPlayer({
   }, [showControls]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // ブラウザのショートカット（Ctrl+F のページ内検索など）を横取りしない
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // ボタンのスペースキーと、スライダーの矢印キーは、その部品の操作に任せる
+    const target = e.target as HTMLElement;
+    if (e.key === " " && target.closest("button")) return;
+    if (e.key.startsWith("Arrow") && target.closest("input")) return;
     switch (e.key) {
       case " ":
       case "k":

@@ -89,7 +89,8 @@ export function SearchBox({ searchOpen, onClose }: Props) {
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (!open) return;
+    // 日本語の変換中の ↑↓ は、変換候補を選ぶ操作なので使わない
+    if (!open || e.nativeEvent.isComposing) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setHighlight((active + 1) % options.length);

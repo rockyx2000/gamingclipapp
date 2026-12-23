@@ -12,7 +12,8 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useAuth } from "@/components/AuthProvider";
-import type { Game } from "@/lib/types";
+import { apiErrorMessage } from "@/lib/error-message";
+import { RECRUIT_LIMITS, type Game } from "@/lib/types";
 import { gameMenuItems } from "@/components/gameMenuItems";
 
 export default function NewRecruitPage() {
@@ -30,7 +31,7 @@ export default function NewRecruitPage() {
   useEffect(() => {
     fetch("/api/games")
       .then((res) => res.json())
-      .then((data) => setGames(data.games))
+      .then((data) => setGames(data.games ?? []))
       .catch(() => setGames([]));
   }, []);
 
@@ -47,7 +48,7 @@ export default function NewRecruitPage() {
           title,
           body,
           positions: positions
-            .split(",")
+            .split(/[,、，]/)
             .map((p) => p.trim())
             .filter(Boolean),
           rank: rank.trim() || undefined,
@@ -60,7 +61,7 @@ export default function NewRecruitPage() {
       router.push(`/recruits/${data.recruit.id}`);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "エラーが発生しました");
+      setError(apiErrorMessage(err));
       setSubmitting(false);
     }
   };
@@ -96,6 +97,7 @@ export default function NewRecruitPage() {
             placeholder="例: 【プラチナ帯】コンペ固定メンバー募集"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: RECRUIT_LIMITS.title } }}
           />
           <TextField
             required
@@ -105,24 +107,27 @@ export default function NewRecruitPage() {
             placeholder="活動時間帯、求めるロール、VCの有無などを書きましょう"
             value={body}
             onChange={(e) => setBody(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: RECRUIT_LIMITS.body } }}
           />
           <TextField
             label="募集ポジション（カンマ区切り）"
             placeholder="例: イニシエーター, センチネル"
             value={positions}
             onChange={(e) => setPositions(e.target.value)}
+            helperText={`${RECRUIT_LIMITS.positions}個まで、1つ${RECRUIT_LIMITS.position}文字以内`}
           />
           <TextField
             label="ランク帯（任意）"
             placeholder="例: プラチナ〜ダイヤ"
             value={rank}
             onChange={(e) => setRank(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: RECRUIT_LIMITS.rank } }}
           />
           <Button
             type="submit"
             variant="contained"
             size="large"
-            disabled={submitting || !gameId || !title || !body}
+            disabled={submitting || !gameId || !title.trim() || !body.trim()}
           >
             投稿する
           </Button>

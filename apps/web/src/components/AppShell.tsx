@@ -18,6 +18,7 @@ import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
+import Snackbar from "@mui/material/Snackbar";
 import Toolbar from "@mui/material/Toolbar";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
@@ -64,10 +65,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   // スマホ幅では検索欄を畳んでおき、虫眼鏡で開く
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const [logoutFailed, setLogoutFailed] = useState(false);
 
   const handleLogout = async () => {
     setMenuAnchor(null);
-    await logout();
+    if (!(await logout())) {
+      setLogoutFailed(true);
+      return;
+    }
     router.push("/");
     router.refresh();
   };
@@ -226,6 +231,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Toolbar />
         {children}
       </Box>
+
+      <Snackbar
+        open={logoutFailed}
+        autoHideDuration={5000}
+        onClose={() => setLogoutFailed(false)}
+        message="ログアウトできませんでした。もう一度試してください"
+      />
     </Box>
   );
 }

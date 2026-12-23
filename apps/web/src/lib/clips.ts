@@ -61,13 +61,21 @@ export async function listLikedClips(): Promise<ClipWithGame[]> {
   return body.clips;
 }
 
+/** 1 回の問い合わせに載せる ID の数。URL が長すぎると api（Node.js、16KB まで）が 431 を返す */
+const LIKED_IDS_PER_REQUEST = 100;
+
 /** clipIds のうち、ログインしているユーザーがいいねしているもの（フィード表示用） */
 export async function likedClipIds(clipIds: string[]): Promise<string[]> {
-  if (clipIds.length === 0) return [];
-  const { body } = await apiGet<{ clipIds: string[] }>(
-    `/api/me/liked-clip-ids?ids=${encodeURIComponent(clipIds.join(","))}`,
+  const chunks: string[][] = [];
+  for (let i = 0; i < clipIds.length; i += LIKED_IDS_PER_REQUEST) {
+    chunks.push(clipIds.slice(i, i + LIKED_IDS_PER_REQUEST));
+  }
+  const results = await Promise.all(
+    chunks.map((ids) =>
+      apiGet<{ clipIds: string[] }>(`/api/me/liked-clip-ids?ids=${encodeURIComponent(ids.join(","))}`),
+    ),
   );
-  return body.clipIds;
+  return results.flatMap((r) => r.body.clipIds);
 }
 
 /** ログインしているユーザーのプレイリスト */

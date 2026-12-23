@@ -17,14 +17,15 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   refresh: () => Promise<void>;
-  logout: () => Promise<void>;
+  /** サーバーのセッションを消す。消せなければ false（ログインしたまま） */
+  logout: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   loading: true,
   refresh: async () => {},
-  logout: async () => {},
+  logout: async () => false,
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -35,7 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await fetch("/api/auth/me");
       const data = await res.json();
-      setUser(data.user);
+      setUser(data.user ?? null);
     } catch {
       setUser(null);
     } finally {
@@ -44,8 +45,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    const res = await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    // セッションが残っているのに、ログアウトしたように見せない
+    if (!res?.ok) return false;
     setUser(null);
+    return true;
   }, []);
 
   useEffect(() => {
@@ -53,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     fetch("/api/auth/me")
       .then((res) => res.json())
       .then((data) => {
-        if (active) setUser(data.user);
+        if (active) setUser(data.user ?? null);
       })
       .catch(() => {
         if (active) setUser(null);

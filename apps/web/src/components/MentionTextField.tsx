@@ -56,7 +56,8 @@ export function MentionTextField({ value, onChange, onKeyDown, ...rest }: Props)
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (open && options.length > 0) {
+    // 日本語の変換中の ↑↓ や Enter は、変換の操作なので使わない
+    if (open && options.length > 0 && !e.nativeEvent.isComposing) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setHighlight((index + 1) % options.length);
