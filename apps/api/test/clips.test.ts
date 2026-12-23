@@ -55,8 +55,6 @@ describe("クリップの投稿", () => {
     assert.equal(part.body, "ftyp");
     assert.equal((await guest.get(clip.videoUrl, { range: "bytes=1000-" })).status, 416);
     assert.equal((await guest.get(clip.thumbnailUrl)).headers.get("content-type"), "image/png");
-
-    assert.equal((await taro.delete(`/api/clips/${clip.id}`)).status, 204);
   });
 
   test("未ログインなら 401", async () => {
@@ -65,7 +63,6 @@ describe("クリップの投稿", () => {
 
   test("不正な投稿は断り、ファイルを残さない", async () => {
     const taro = await api.as("taro");
-    const before = await storedFiles();
     const cases: [string, Record<string, string | File>, number][] = [
       ["タイトルが空白だけ", { title: "  " }, 400],
       ["タイトルが長すぎる", { title: "あ".repeat(101) }, 400],
@@ -80,7 +77,7 @@ describe("クリップの投稿", () => {
       ["タグが JSON でない", { tags: "[" }, 400],
     ];
     for (const [name, extra, status] of cases) assert.equal((await post(taro, extra)).status, status, name);
-    assert.deepEqual(await storedFiles(), before);
+    assert.deepEqual(await storedFiles(), []);
     assert.equal((await taro.get("/api/clips")).body.clips.length, 3);
   });
 
@@ -125,8 +122,7 @@ describe("クリップの編集と削除", () => {
 
     assert.equal((await replace(disguisedHtml("image/jpeg"))).status, 400);
     assert.equal((await replace(jpeg(1024 * 1024 + 1))).status, 413);
-    assert.equal((await taro.get(second)).status, 200);
-    await taro.delete("/api/clips/c1");
+    assert.deepEqual(await storedFiles(), [second.replace("/api/media/", "")]);
   });
 
   test("削除すると、ファイルとコメントも消える", async () => {
@@ -135,12 +131,12 @@ describe("クリップの編集と削除", () => {
       await taro.post("/api/clips", formData({ title: "消す", gameId: "g1", durationSec: "5", video: mp4() }))
     ).body;
     await taro.post(`/api/clips/${clip.id}/comments`, { body: "a" });
-    assert.ok((await storedFiles()).some((f) => f.startsWith(clip.id)));
+    assert.deepEqual(await storedFiles(), [`${clip.id}/video.mp4`]);
 
     assert.equal((await taro.delete(`/api/clips/${clip.id}`)).status, 204);
     assert.equal((await taro.get(`/api/clips/${clip.id}`)).status, 404);
     assert.equal((await taro.get(clip.videoUrl)).status, 404);
-    assert.ok(!(await storedFiles()).some((f) => f.startsWith(clip.id)));
+    assert.deepEqual(await storedFiles(), []);
     assert.deepEqual(await api.db.select().from(schema.clipComments), []);
   });
 });

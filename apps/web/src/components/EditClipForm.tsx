@@ -18,11 +18,11 @@ import DialogTitle from "@mui/material/DialogTitle";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { apiErrorMessage } from "@/lib/error-message";
+import { IMAGE_TYPES } from "@/lib/images";
 import { captureThumbnail } from "@/lib/video-probe";
 import {
   DetailsStep,
   MAX_THUMBNAIL_BYTES,
-  THUMBNAIL_TYPES,
   type ClipDetails,
   type ThumbnailKind,
 } from "./upload/DetailsStep";
@@ -102,7 +102,7 @@ export function EditClipForm({ clip, games }: { clip: ClipWithGame; games: Game[
 
   const handlePickImage = (file: File) => {
     setThumbnailError(null);
-    if (!THUMBNAIL_TYPES.includes(file.type)) {
+    if (!IMAGE_TYPES.includes(file.type)) {
       setThumbnailError("JPEG / PNG / WebP の画像を選んでください");
       return;
     }

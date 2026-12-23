@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { api, ids, usernames } from "./setup";
+import { api, ids, usernames, type Client } from "./setup";
+import { disguisedHtml, formData, jpeg, png, storedFiles } from "./files";
 
 const profile = async (username: string, client = api.guest()) =>
   (await client.get(`/api/profiles/${username}`)).body.profile;
@@ -52,6 +53,43 @@ describe("プロフィール", () => {
     }
     assert.equal((await profile("taro")).displayName, "たろう");
     assert.equal((await api.guest().patch("/api/me/profile", { bio: "a" })).status, 401);
+  });
+});
+
+describe("プロフィール画像", () => {
+  const put = (client: Client, avatar: File | string) => client.put("/api/me/avatar", formData({ avatar }));
+
+  test("差し替えると、ほかの画面に出る画像も変わり、前の画像は消える", async () => {
+    const taro = await api.as("taro");
+    const first = (await put(taro, jpeg())).body.profile.avatarUrl;
+    assert.match(first, /^\/api\/media\/avatars\/u-taro\/[0-9a-f]{8}\.jpg$/);
+    const shown = await api.guest().get(first);
+    assert.equal(shown.status, 200);
+    assert.equal(shown.headers.get("content-type"), "image/jpeg");
+
+    const second = (await put(taro, png())).body.profile.avatarUrl;
+    assert.match(second, /\.png$/);
+    assert.equal((await taro.get("/api/auth/me")).body.user.avatarUrl, second);
+    assert.equal((await taro.get("/api/clips/c1")).body.clip.uploader.avatarUrl, second);
+    assert.equal((await profile("hanako")).avatarUrl, "https://example.com/hanako.png");
+    assert.deepEqual(await storedFiles(), [second.replace("/api/media/", "")]);
+  });
+
+  test("画像でないもの・大きすぎるもの・未ログインは断り、今の画像を残す", async () => {
+    const taro = await api.as("taro");
+    const before = (await put(taro, jpeg())).body.profile.avatarUrl;
+    assert.equal((await put(taro, disguisedHtml("image/png"))).status, 400);
+    assert.equal((await put(taro, new File([], "empty.png", { type: "image/png" }))).status, 400);
+    assert.equal((await put(taro, "ただの文字")).status, 400);
+    assert.equal((await taro.put("/api/me/avatar", { avatar: "a" })).status, 400);
+    assert.equal((await put(taro, png(2 * 1024 * 1024 + 1))).status, 413);
+    // 本文の上限も超えると、フォームとして読む前に断る
+    assert.equal((await put(taro, png(4 * 1024 * 1024))).status, 413);
+    assert.equal((await put(api.guest(), jpeg())).status, 401);
+
+    assert.equal((await profile("taro")).avatarUrl, before);
+    assert.equal((await taro.get(before)).status, 200);
+    assert.equal((await put(taro, png(2 * 1024 * 1024))).status, 200);
   });
 });
 

@@ -1,5 +1,6 @@
 // アップロードのテストで使うファイル。形式の判定に要る先頭のバイト列だけを本物にしてある。
 
+import "./env";
 import { readdir } from "node:fs/promises";
 import { UPLOAD_DIR } from "../src/config";
 

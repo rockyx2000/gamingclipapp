@@ -1,4 +1,4 @@
-// アップロードされた動画・サムネイルの配信。<video> のシークに必要な Range リクエストに対応する。
+// アップロードされた動画・画像の配信。<video> のシークに必要な Range リクエストに対応する。
 // Cloudflare R2 + CDN に移したら、このルートは不要になる。
 
 import type { Context } from "hono";

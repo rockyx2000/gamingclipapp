@@ -1,16 +1,21 @@
 // テストの土台。プロセスの中で動く PostgreSQL（PGlite）に本物のマイグレーションを流し、
 // 組み立てたアプリに HTTP のリクエストを投げる。Docker も DB の用意も要らない。
 
-import "./env";
+import { dataDir } from "./env";
 import assert from "node:assert/strict";
+import { rm } from "node:fs/promises";
 import { after, before, beforeEach, mock } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { createApp } from "../src/app";
+import { DATA_DIR, UPLOAD_DIR } from "../src/config";
 import type { Db } from "../src/db/client";
 import * as schema from "../src/db/schema";
+
+// ./env より先に src/config.ts が読まれると、保存先が手元の data/ になり、下の beforeEach で中身を消してしまう
+assert.equal(DATA_DIR, dataDir, "src/ のファイルより先に ./setup を import してください");
 
 export { schema };
 
@@ -132,6 +137,7 @@ beforeEach(async () => {
   await api.db.insert(schema.users).values(fixtures.users);
   await api.db.insert(schema.games).values(fixtures.games);
   await api.db.insert(schema.clips).values(fixtures.clips);
+  await rm(UPLOAD_DIR, { recursive: true, force: true });
 });
 
 after(() => pglite.close());

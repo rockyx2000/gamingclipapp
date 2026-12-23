@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// 手元の data/ に触らないよう、テストのファイルごとに一時ディレクトリを使う
-const dataDir = mkdtempSync(path.join(os.tmpdir(), "gameclips-test-"));
+/** 保存先。手元の data/ に触らないよう、テストのプロセスごとに一時ディレクトリを使う */
+export const dataDir = mkdtempSync(path.join(os.tmpdir(), "gameclips-test-"));
 process.on("exit", () => rmSync(dataDir, { recursive: true, force: true }));
 
 process.env.DATA_DIR = dataDir;
