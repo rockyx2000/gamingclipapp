@@ -12,7 +12,8 @@
     "start": "npm run start -w apps/web",
     "lint": "npm run lint -w apps/web",
     "dev:api": "npm run dev -w apps/api",
-    "typecheck": "npm run typecheck -w apps/api"
+    "typecheck": "npm run typecheck -w apps/api",
+    "test": "npm test -w apps/api"
   },
   "engines": {
     "node": ">=22"

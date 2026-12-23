@@ -395,6 +395,9 @@ TypeScript 製のバックエンド。web のモック API から移行済みで
 - 返す JSON の形（`{ games }` / `{ game }` / `{ clips }` / `{ clip }` / `{ error }`）は
   モック API だった頃の形を引き継いでいる
 - 並び順はシードの並び（`games.sort_order`）、クリップは新しい順
+- テスト（`npm test`）は、プロセスの中で動く PostgreSQL（PGlite）にマイグレーションを流し、
+  `createApp(db)` に HTTP のリクエストを投げて確かめる（[ADR 0015](adr/0015-api-tests-with-pglite.md)）。
+  新しいルートを足したら、`apps/api/test` に「未ログイン・他人・不正な入力」の応答も足す
 
 - バックエンドは Hono（軽量・Cloudflare Workers 互換）に決めた
 - 動画ファイルはオブジェクトストレージ（自宅 K8s なら MinIO、Cloudflare なら R2）に保存し、

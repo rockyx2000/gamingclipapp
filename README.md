@@ -84,7 +84,10 @@ npm run dev                   # web は http://localhost:3000（API_URL の既�
 npm run build   # 本番ビルド（standalone 出力）
 npm run start   # 本番ビルドの起動
 npm run lint    # ESLint
+npm test        # api のテスト（Docker も DB も要らない）
 ```
+
+テストを 1 ファイルだけ流すときは、`apps/api` で `node --import tsx --test test/clips.test.ts` とする。
 
 ## イメージを個別にビルドする
 
@@ -122,6 +125,7 @@ apps/web/          Next.js フロントエンド
 apps/api/          Hono + Drizzle + PostgreSQL のバックエンド
   src/db/          スキーマ・マイグレーション実行・シード
   drizzle/         生成されたマイグレーション SQL
+  test/            api のテスト（プロセス内の PostgreSQL に、HTTP で投げて確かめる）
   seed-media/      シードのクリップの動画（開発用に生成した短い MP4）
 packages/shared/   web と api で共有するドメイン型（シードデータは api が使う）
 docker-compose.yml web / api / PostgreSQL をまとめて起動する
