@@ -15,7 +15,7 @@ import { HttpError } from "./errors";
 import { imageExtension, videoExtension } from "./file-type";
 import { getClip } from "./queries";
 import { logError } from "./security";
-import { resolveTags } from "./tags";
+import { notifyTagged, resolveTags } from "./tags";
 import { getStorage } from "./storage";
 
 const mb = (bytes: number) => Math.floor(bytes / 1024 / 1024);
@@ -113,6 +113,7 @@ export async function createClipFromForm(db: Db, form: FormData, uploader: User)
       });
       if (tagged.length > 0) {
         await tx.insert(clipTags).values(tagged.map((t) => ({ clipId: id, ...t })));
+        await notifyTagged(tx, id, uploader.id, tagged.map((t) => t.userId));
       }
     });
   } catch (err) {

@@ -6,6 +6,7 @@ import type { Db } from "./db/client";
 import { clipComments, clipLikes, clips, clipViewDedupe, clipViewsHourly } from "./db/schema";
 import { VIEW_DEDUPE_MS } from "./limits";
 import { resolveMentions } from "./mentions";
+import { notify, notifyComment, retractNotification } from "./notifications";
 import { getClip } from "./queries";
 
 /** いいねを付ける / 外す。冪等で、同じ操作を繰り返しても数は変わらない。クリップが無ければ undefined */
@@ -15,13 +16,23 @@ export async function setLike(
   userId: string,
   liked: boolean,
 ): Promise<{ liked: boolean; likes: number } | undefined> {
-  const [clip] = await db.select({ id: clips.id }).from(clips).where(eq(clips.id, clipId));
+  const [clip] = await db.select({ uploaderId: clips.uploaderId }).from(clips).where(eq(clips.id, clipId));
   if (!clip) return undefined;
-  if (liked) {
-    await db.insert(clipLikes).values({ clipId, userId }).onConflictDoNothing();
-  } else {
-    await db.delete(clipLikes).where(and(eq(clipLikes.clipId, clipId), eq(clipLikes.userId, userId)));
-  }
+  await db.transaction(async (tx) => {
+    if (liked) {
+      const added = await tx
+        .insert(clipLikes)
+        .values({ clipId, userId })
+        .onConflictDoNothing()
+        .returning({ clipId: clipLikes.clipId });
+      if (added.length > 0) {
+        await notify(tx, [{ recipientId: clip.uploaderId, actorId: userId, type: "like", clipId }]);
+      }
+    } else {
+      await tx.delete(clipLikes).where(and(eq(clipLikes.clipId, clipId), eq(clipLikes.userId, userId)));
+      await retractNotification(tx, { type: "like", actorId: userId, clipId });
+    }
+  });
   const updated = await getClip(db, clipId);
   return { liked, likes: updated?.likes ?? 0 };
 }
@@ -78,13 +89,21 @@ export async function addClipComment(
   author: User,
   body: string,
 ): Promise<Comment | undefined> {
-  const [clip] = await db.select({ id: clips.id }).from(clips).where(eq(clips.id, clipId));
+  const [clip] = await db.select({ uploaderId: clips.uploaderId }).from(clips).where(eq(clips.id, clipId));
   if (!clip) return undefined;
   const mentions = await resolveMentions(db, body);
   const comment = { id: crypto.randomUUID(), body, createdAt: new Date() };
-  await db
-    .insert(clipComments)
-    .values({ ...comment, clipId, authorId: author.id, mentions: mentions.map((u) => u.id) });
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(clipComments)
+      .values({ ...comment, clipId, authorId: author.id, mentions: mentions.map((u) => u.id) });
+    await notifyComment(tx, {
+      ownerId: clip.uploaderId,
+      actorId: author.id,
+      mentions,
+      target: { clipId, clipCommentId: comment.id },
+    });
+  });
   return { ...comment, author, createdAt: comment.createdAt.toISOString(), mentions };
 }
 

@@ -1,6 +1,6 @@
-// メンバー募集の読み取り
+// メンバー募集の読み書き
 
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import {
   COMMENTS_PAGE_SIZE,
   type Comment,
@@ -11,9 +11,12 @@ import {
 } from "@gamingclipapp/shared";
 import type { Db } from "./db/client";
 import { games, recruitComments, recruitPosts, users } from "./db/schema";
+import { HttpError } from "./errors";
 import { beforeCursor, encodeCursor, type CommentCursor } from "./comment-page";
 import { findUsersByIds, resolveMentions } from "./mentions";
-import { getGame, listGames } from "./queries";
+import { notifyComment } from "./notifications";
+import { listGames } from "./queries";
+import type { RecruitInput, RecruitPatch } from "./recruit-input";
 
 const authorColumns = {
   id: users.id,
@@ -22,7 +25,7 @@ const authorColumns = {
   avatarUrl: users.avatarUrl,
 };
 
-async function selectPosts(db: Db, where: ReturnType<typeof eq> | undefined): Promise<RecruitWithGame[]> {
+async function selectPosts(db: Db, where: SQL | undefined): Promise<RecruitWithGame[]> {
   const rows = await db
     .select({
       id: recruitPosts.id,
@@ -93,10 +96,21 @@ async function selectPosts(db: Db, where: ReturnType<typeof eq> | undefined): Pr
   return result;
 }
 
-export async function listRecruits(db: Db, gameSlug?: string): Promise<RecruitWithGame[]> {
-  if (!gameSlug) return selectPosts(db, undefined);
-  const game = await getGame(db, gameSlug);
-  return game ? selectPosts(db, eq(recruitPosts.gameId, game.id)) : [];
+export interface RecruitFilter {
+  gameSlug?: string;
+  /** 投稿者のユーザー名（大文字小文字は区別しない） */
+  author?: string;
+}
+
+export async function listRecruits(db: Db, filter: RecruitFilter = {}): Promise<RecruitWithGame[]> {
+  const conditions: SQL[] = [];
+  if (filter.gameSlug) {
+    conditions.push(
+      inArray(recruitPosts.gameId, db.select({ id: games.id }).from(games).where(eq(games.slug, filter.gameSlug))),
+    );
+  }
+  if (filter.author) conditions.push(eq(sql`lower(${users.username})`, filter.author.toLowerCase()));
+  return selectPosts(db, and(...conditions));
 }
 
 export async function getRecruit(db: Db, id: string): Promise<RecruitWithGame | undefined> {
@@ -104,32 +118,54 @@ export async function getRecruit(db: Db, id: string): Promise<RecruitWithGame | 
   return post;
 }
 
-export interface NewRecruitInput {
-  gameId: string;
-  title: string;
-  body: string;
-  positions: string[];
-  rank?: string;
-  author: User;
+async function requireGame(db: Db, gameId: string): Promise<void> {
+  const [game] = await db.select({ id: games.id }).from(games).where(eq(games.id, gameId));
+  if (!game) throw new HttpError("ゲームが見つかりません", 400);
 }
 
-/** 募集を投稿する。ゲームが無ければ undefined */
-export async function addRecruit(db: Db, input: NewRecruitInput): Promise<RecruitWithGame | undefined> {
-  const [game] = await db.select({ id: games.id }).from(games).where(eq(games.id, input.gameId));
-  if (!game) return undefined;
+/** 投稿者だけが変えられる募集か確かめる。無ければ 404、投稿者でなければ 403 */
+async function requireOwnRecruit(db: Db, id: string, actorId: string): Promise<void> {
+  const [post] = await db
+    .select({ authorId: recruitPosts.authorId })
+    .from(recruitPosts)
+    .where(eq(recruitPosts.id, id));
+  if (!post) throw new HttpError("募集が見つかりません", 404);
+  if (post.authorId !== actorId) throw new HttpError("編集できるのは募集した人だけです", 403);
+}
+
+async function requireRecruit(db: Db, id: string): Promise<RecruitWithGame> {
+  const recruit = await getRecruit(db, id);
+  if (!recruit) throw new HttpError("募集が見つかりません", 404);
+  return recruit;
+}
+
+/** 募集を投稿する */
+export async function addRecruit(db: Db, authorId: string, input: RecruitInput): Promise<RecruitWithGame> {
+  await requireGame(db, input.gameId);
   const id = crypto.randomUUID();
-  await db.insert(recruitPosts).values({
-    id,
-    gameId: input.gameId,
-    title: input.title,
-    body: input.body,
-    authorId: input.author.id,
-    positions: input.positions,
-    rank: input.rank ?? null,
-    status: "open",
-    createdAt: new Date(),
-  });
-  return getRecruit(db, id);
+  await db.insert(recruitPosts).values({ ...input, id, authorId, status: "open", createdAt: new Date() });
+  return requireRecruit(db, id);
+}
+
+/** 内容を直す・締め切る・再開する */
+export async function updateRecruit(
+  db: Db,
+  id: string,
+  actorId: string,
+  patch: RecruitPatch,
+): Promise<RecruitWithGame> {
+  await requireOwnRecruit(db, id, actorId);
+  if (patch.gameId !== undefined) await requireGame(db, patch.gameId);
+  if (Object.keys(patch).length > 0) {
+    await db.update(recruitPosts).set(patch).where(eq(recruitPosts.id, id));
+  }
+  return requireRecruit(db, id);
+}
+
+/** 募集を消す。コメントと通知は、DB 側で一緒に消える */
+export async function deleteRecruit(db: Db, id: string, actorId: string): Promise<void> {
+  await requireOwnRecruit(db, id, actorId);
+  await db.delete(recruitPosts).where(eq(recruitPosts.id, id));
 }
 
 /** 募集にコメントする。募集が無ければ undefined */
@@ -140,15 +176,23 @@ export async function addRecruitComment(
   body: string,
 ): Promise<Comment | undefined> {
   const [post] = await db
-    .select({ id: recruitPosts.id })
+    .select({ authorId: recruitPosts.authorId })
     .from(recruitPosts)
     .where(eq(recruitPosts.id, postId));
   if (!post) return undefined;
   const mentions = await resolveMentions(db, body);
   const comment = { id: crypto.randomUUID(), body, createdAt: new Date() };
-  await db
-    .insert(recruitComments)
-    .values({ ...comment, postId, authorId: author.id, mentions: mentions.map((u) => u.id) });
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(recruitComments)
+      .values({ ...comment, postId, authorId: author.id, mentions: mentions.map((u) => u.id) });
+    await notifyComment(tx, {
+      ownerId: post.authorId,
+      actorId: author.id,
+      mentions,
+      target: { recruitId: postId, recruitCommentId: comment.id },
+    });
+  });
   return { ...comment, author, createdAt: comment.createdAt.toISOString(), mentions };
 }
 

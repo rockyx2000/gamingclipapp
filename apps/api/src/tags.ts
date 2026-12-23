@@ -7,10 +7,11 @@ import {
   type ClipTag,
   type ClipWithGame,
 } from "@gamingclipapp/shared";
-import type { Db } from "./db/client";
+import type { Db, DbOrTx } from "./db/client";
 import { clips, clipTags, users } from "./db/schema";
 import { HttpError } from "./errors";
 import { findUsersByUsernames, userColumns } from "./mentions";
+import { notify, retractNotification } from "./notifications";
 
 export async function listTags(db: Db, clipId: string): Promise<ClipTag[]> {
   const rows = await db
@@ -86,6 +87,11 @@ export async function resolveTags(
   return result;
 }
 
+/** タグ付けされた人に知らせる */
+export async function notifyTagged(db: DbOrTx, clipId: string, actorId: string, userIds: string[]): Promise<void> {
+  await notify(db, userIds.map((recipientId) => ({ recipientId, actorId, type: "tag", clipId })));
+}
+
 /** タグを入れ替える（投稿者だけ）。クリップが無ければ 404、投稿者でなければ 403 */
 export async function setTags(db: Db, clipId: string, actorId: string, raw: unknown): Promise<ClipTag[]> {
   const [clip] = await db
@@ -96,9 +102,16 @@ export async function setTags(db: Db, clipId: string, actorId: string, raw: unkn
   if (clip.uploaderId !== actorId) throw new HttpError("タグを編集できるのは投稿者だけです", 403);
   const tagged = await resolveTags(db, raw, clip.uploaderId);
   await db.transaction(async (tx) => {
-    await tx.delete(clipTags).where(eq(clipTags.clipId, clipId));
+    const before = await tx.delete(clipTags).where(eq(clipTags.clipId, clipId)).returning({ userId: clipTags.userId });
     if (tagged.length > 0) {
       await tx.insert(clipTags).values(tagged.map((t) => ({ clipId, ...t })));
+    }
+    // 位置を直しただけの人には、通知し直さない
+    const beforeIds = new Set(before.map((t) => t.userId));
+    const afterIds = new Set(tagged.map((t) => t.userId));
+    await notifyTagged(tx, clipId, actorId, [...afterIds].filter((id) => !beforeIds.has(id)));
+    for (const recipientId of beforeIds) {
+      if (!afterIds.has(recipientId)) await retractNotification(tx, { type: "tag", recipientId, clipId });
     }
   });
   return listTags(db, clipId);
@@ -119,6 +132,9 @@ export async function removeTag(
   if (actorId !== clip.uploaderId && actorId !== userId) {
     throw new HttpError("このタグは外せません", 403);
   }
-  await db.delete(clipTags).where(and(eq(clipTags.clipId, clipId), eq(clipTags.userId, userId)));
+  await db.transaction(async (tx) => {
+    await tx.delete(clipTags).where(and(eq(clipTags.clipId, clipId), eq(clipTags.userId, userId)));
+    await retractNotification(tx, { type: "tag", recipientId: userId, clipId });
+  });
   return listTags(db, clipId);
 }

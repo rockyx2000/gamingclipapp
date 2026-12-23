@@ -22,36 +22,41 @@ export const seedVideoKey = (name: SeedVideoName) => `seed/${name}.mp4`;
 
 const seedVideoUrl = (name: SeedVideoName) => `/api/media/${seedVideoKey(name)}`;
 
-export const users: User[] = [
+export const users: (User & { bio: string })[] = [
   {
     id: "u1",
     username: "sniper_taro",
     displayName: "スナイパー太郎",
     avatarUrl: "https://i.pravatar.cc/150?img=12",
+    bio: "VALORANT とスナイパーばかり。クラッチを撮り溜めています。",
   },
   {
     id: "u2",
     username: "hanako_fps",
     displayName: "はなこ",
     avatarUrl: "https://i.pravatar.cc/150?img=5",
+    bio: "FPS 全般。週末の夜に固定で遊べる人を探しています。",
   },
   {
     id: "u3",
     username: "midlane_king",
     displayName: "ミッドの王",
     avatarUrl: "https://i.pravatar.cc/150?img=33",
+    bio: "ミッド専。キャリーした試合だけ上げます。",
   },
   {
     id: "u4",
     username: "builder_yu",
     displayName: "ゆう@建築勢",
     avatarUrl: "https://i.pravatar.cc/150?img=17",
+    bio: "建築の過程を 1 分にまとめるのが好きです。",
   },
   {
     id: "u5",
     username: "ranked_grinder",
     displayName: "ランク中毒",
     avatarUrl: "https://i.pravatar.cc/150?img=52",
+    bio: "毎日ランク。気軽に誘ってください。",
   },
 ];
 

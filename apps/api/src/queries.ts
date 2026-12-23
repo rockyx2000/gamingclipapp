@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { ClipWithGame, Game, GameGenre } from "@gamingclipapp/shared";
 import type { Db } from "./db/client";
-import { clips, games, users } from "./db/schema";
+import { clips, follows, games, users } from "./db/schema";
 import { withTags } from "./tags";
 
 /** 検索語の上限（文字数）。長すぎる語は切り詰める */
@@ -70,6 +70,10 @@ export async function getGame(db: Db, slug: string): Promise<Game | undefined> {
 export interface ClipFilter {
   gameSlug?: string;
   query?: string;
+  /** 投稿者のユーザー名（大文字小文字は区別しない） */
+  uploader?: string;
+  /** このユーザー（ID）がフォローしている人のクリップだけ */
+  followedBy?: string;
 }
 
 const clipSelect = {
@@ -126,6 +130,15 @@ export async function listClips(db: Db, filter: ClipFilter = {}): Promise<ClipWi
   if (filter.gameSlug) conditions.push(eq(games.slug, filter.gameSlug));
   const pattern = containsPattern(filter.query);
   if (pattern) conditions.push(or(ilike(clips.title, pattern), ilike(clips.description, pattern))!);
+  if (filter.uploader) conditions.push(eq(sql`lower(${users.username})`, filter.uploader.toLowerCase()));
+  if (filter.followedBy) {
+    conditions.push(
+      inArray(
+        clips.uploaderId,
+        db.select({ id: follows.followeeId }).from(follows).where(eq(follows.followerId, filter.followedBy)),
+      ),
+    );
+  }
   const rows = await selectClips(db, and(...conditions));
   return withTags(db, rows.map(toClip));
 }
