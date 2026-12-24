@@ -9,7 +9,7 @@ import type { Db } from "./db/client";
 import { getClip, getGame, listClips, listGames } from "./queries";
 import { getPlaylist, listPlaylistsByOwner, listPublicPlaylists } from "./playlists";
 import { countUnread, listNotifications, markRead } from "./notifications";
-import { getProfile, listFollowers, listFollowing, setFollow, updateProfile } from "./profiles";
+import { getProfile, listFollowers, listFollowing, setFollow, updateAvatar, updateProfile } from "./profiles";
 import { isRankingPeriod, listRanking, listTrending } from "./ranking";
 import {
   addRecruit,
@@ -26,7 +26,7 @@ import { searchUsers, suggest } from "./search";
 import { removeTag, setTags } from "./tags";
 import { MAX_CLIP_COMMENT_LENGTH, RECRUIT_LIMITS, type User } from "@gamingclipapp/shared";
 import { deleteClip, replaceThumbnail, updateClip } from "./clip-edit";
-import { MAX_JSON_BYTES, MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES, config } from "./config";
+import { MAX_AVATAR_BYTES, MAX_JSON_BYTES, MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES, config } from "./config";
 import { HttpError } from "./errors";
 import { serveMedia } from "./media";
 import { parseCreateBody, parsePatchBody, readJsonObject } from "./playlist-input";
@@ -62,13 +62,23 @@ const VIEWER_COOKIE = "gca_viewer";
 const VIEWER_KEY_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** ファイルを受け取るルート。本文の上限は、JSON のものではなくルートごとに決める */
-const UPLOAD_PATH_PATTERN = /^\/api\/clips(\/[^/]+\/thumbnail)?$/;
+const UPLOAD_PATH_PATTERN = /^\/api\/(clips(\/[^/]+\/thumbnail)?|me\/avatar)$/;
 
 // ログイン必須のルート用。未ログインなら 401 を投げる
 async function requireUser(db: Db, c: Context) {
   const user = await currentUser(db, c);
   if (!user) throw new HttpError("ログインが必要です", 401);
   return user;
+}
+
+/** ファイルを受け取るルートの本文の上限。maxFileBytes は受け取るファイルの合計で、フォームの余白を 1MB 足す */
+const limitUpload = (maxFileBytes: number) =>
+  limitBody(maxFileBytes + 1024 * 1024, "ファイルサイズが大きすぎます");
+
+async function readForm(c: Context): Promise<FormData> {
+  return c.req.formData().catch(() => {
+    throw new HttpError("multipart/form-data で送信してください", 400);
+  });
 }
 
 export function createApp(db: Db) {
@@ -217,13 +227,14 @@ export function createApp(db: Db) {
     return c.json({ recruit });
   });
 
-  // GET /api/search/suggest?q=  ヘッダーの検索欄の候補（ゲームとクリップ）
+  // GET /api/search/suggest?q=  ヘッダーの検索欄の候補（ゲーム・クリップ・ユーザー）
   app.get("/api/search/suggest", async (c) => c.json(await suggest(db, c.req.query("q") ?? "")));
 
-  // GET /api/users/search?q=  ユーザーの検索（@メンション・タグ付けの候補。要ログイン）
+  // GET /api/users/search?q=  ユーザーの検索（検索結果のページと、@メンション・タグ付けの候補）。
+  // q が空のときに先頭から並べるのは、候補を選ぶ人（ログイン中）にだけ
   app.get("/api/users/search", async (c) => {
-    await requireUser(db, c);
-    return c.json({ users: await searchUsers(db, c.req.query("q") ?? "") });
+    const listWhenEmpty = (await currentUser(db, c)) !== undefined;
+    return c.json({ users: await searchUsers(db, c.req.query("q") ?? "", { listWhenEmpty }) });
   });
 
   // GET /api/profiles/:username  プロフィール（ログイン不要。followedByMe は見ている人によって変わる）
@@ -297,6 +308,12 @@ export function createApp(db: Db) {
   app.patch("/api/me/profile", async (c) => {
     const user = await requireUser(db, c);
     return c.json({ profile: await updateProfile(db, user, await readJsonObject(c)) });
+  });
+
+  // PUT /api/me/avatar  自分のプロフィール画像を差し替える（要ログイン、multipart/form-data の avatar）
+  app.put("/api/me/avatar", requireLogin, limitUpload(MAX_AVATAR_BYTES), async (c) => {
+    const form = await readForm(c);
+    return c.json({ profile: await updateAvatar(db, c.get("user"), form.get("avatar")) });
   });
 
   // PUT / DELETE /api/profiles/:username/follow  フォローする / 外す（要ログイン、冪等）。
@@ -470,18 +487,10 @@ export function createApp(db: Db) {
   });
 
   // PUT /api/clips/:id/thumbnail  サムネイル画像を差し替える（投稿者だけ、multipart/form-data の thumbnail）
-  app.put(
-    "/api/clips/:id/thumbnail",
-    requireLogin,
-    limitBody(MAX_THUMBNAIL_BYTES + 1024 * 1024, "ファイルサイズが大きすぎます"),
-    async (c) => {
-      const user = c.get("user");
-      const form = await c.req.formData().catch(() => {
-        throw new HttpError("multipart/form-data で送信してください", 400);
-      });
-      return c.json({ clip: await replaceThumbnail(db, c.req.param("id"), user.id, form.get("thumbnail")) });
-    },
-  );
+  app.put("/api/clips/:id/thumbnail", requireLogin, limitUpload(MAX_THUMBNAIL_BYTES), async (c) => {
+    const form = await readForm(c);
+    return c.json({ clip: await replaceThumbnail(db, c.req.param("id"), c.get("user").id, form.get("thumbnail")) });
+  });
 
   // DELETE /api/clips/:id  クリップを削除する（投稿者だけ）
   app.delete("/api/clips/:id", async (c) => {
@@ -491,21 +500,12 @@ export function createApp(db: Db) {
   });
 
   // POST /api/clips  クリップ投稿（要ログイン、multipart/form-data）
-  app.post(
-    "/api/clips",
-    requireLogin,
-    // 動画 + サムネイル + フォームの余白
-    limitBody(MAX_UPLOAD_BYTES + MAX_THUMBNAIL_BYTES + 1024 * 1024, "ファイルサイズが大きすぎます"),
-    async (c) => {
-      const user = c.get("user");
-      const form = await c.req.formData().catch(() => {
-        throw new HttpError("multipart/form-data で送信してください", 400);
-      });
-      return c.json({ clip: await createClipFromForm(db, form, user) }, 201);
-    },
-  );
+  app.post("/api/clips", requireLogin, limitUpload(MAX_UPLOAD_BYTES + MAX_THUMBNAIL_BYTES), async (c) => {
+    const form = await readForm(c);
+    return c.json({ clip: await createClipFromForm(db, form, c.get("user")) }, 201);
+  });
 
-  // GET /api/media/<clipId>/video.mp4  アップロードされた動画・サムネイルの配信（Range 対応）
+  // GET /api/media/<clipId>/video.mp4  アップロードされた動画・画像の配信（Range 対応）
   app.get("/api/media/*", (c) => {
     // 使えるキーは英数字と記号だけなので、%xx のままなら serveMedia が 404 にする
     return serveMedia(c, c.req.path.slice("/api/media/".length));

@@ -19,3 +19,5 @@
 | [0012](0012-bundled-seed-videos.md) | シードの動画は、リポジトリに同梱した短い MP4 にする | 採用 |
 | [0013](0013-security-baseline.md) | 入力・別サイト・表示先の守りを、api と web の共通の層に置く | 採用 |
 | [0014](0014-profiles-follows-notifications.md) | プロフィール・フォロー・通知を、OAuth より先に入れる | 採用 |
+| [0015](0015-api-tests-with-pglite.md) | api のテストは、プロセスの中の PostgreSQL に HTTP で投げて確かめる | 採用 |
+| [0016](0016-avatar-images.md) | プロフィール画像は、ブラウザで切り抜いてから送る | 採用 |

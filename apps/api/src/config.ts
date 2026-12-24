@@ -19,7 +19,7 @@ export const config = {
 /** 動画ファイルと永続化データの保存先ディレクトリ */
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(process.cwd(), "data"));
 
-/** アップロードした動画・サムネイルの保存先 */
+/** アップロードした動画・画像の保存先 */
 export const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 
 /** アップロードできる動画ファイルの上限サイズ（バイト） */
@@ -28,7 +28,10 @@ export const MAX_UPLOAD_BYTES = (Number(process.env.MAX_UPLOAD_MB) || 200) * 102
 /** アップロードできるサムネイル画像の上限サイズ（バイト） */
 export const MAX_THUMBNAIL_BYTES = (Number(process.env.MAX_THUMBNAIL_MB) || 10) * 1024 * 1024;
 
-/** 投稿・サムネイル以外（JSON）のリクエスト本文の上限（バイト） */
+/** プロフィール画像の上限サイズ（バイト）。web が 512px に切り抜いてから送るので、これで足りる */
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+
+/** ファイルを受け取るルート以外（JSON）のリクエスト本文の上限（バイト） */
 export const MAX_JSON_BYTES = 100 * 1024;
 
 /** 受け付ける動画の MIME タイプと保存時の拡張子 */

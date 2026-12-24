@@ -8,12 +8,12 @@ YouTube のゲームクリップ版を目指す Web アプリケーション。
 - PC では YouTube 風の視聴ページ、スマホでは Shorts 風の全画面縦スワイプ視聴（同じ URL）
 - いいね・コメント（`@` でユーザーを呼べる、非同期に読み込み）・プレイリスト（公開 / 非公開、並べ替え、連続再生）
 - 再生数ランキング（日間 / 週間 / 月間 / 総合）と急上昇フィード
-- ゲームカテゴリ検索（26 タイトル、ジャンルで絞り込み）と、ヘッダーの検索サジェスト
+- ゲームカテゴリ検索（26 タイトル、ジャンルで絞り込み）と、ヘッダーからのクリップ・ユーザーの検索（候補つき）
 - サムネイルにマウスを乗せると、動画の最初の 5 秒を再生
 - 映像の上にユーザーをタグ付け（Instagram のように、位置を指定して付ける）
 - 投稿後の編集（タイトル・説明・ゲーム・サムネイル・タグ）と削除
 - ゲームごとのチームメンバー募集掲示板（募集した本人は、締め切り・再開・編集・削除ができる）
-- プロフィールページ（クリップ・公開プレイリスト・募集の一覧、表示名と自己紹介の編集）
+- プロフィールページ（クリップ・公開プレイリスト・募集の一覧、画像・表示名・自己紹介の編集）
 - ユーザーのフォローと、フォロー中の人の新着だけのフィード
 - コメント・メンション・タグ付け・いいね・フォローの通知（ヘッダーのベル）
 - ログインなしでも閲覧可能（投稿にはログインが必要）
@@ -84,7 +84,10 @@ npm run dev                   # web は http://localhost:3000（API_URL の既�
 npm run build   # 本番ビルド（standalone 出力）
 npm run start   # 本番ビルドの起動
 npm run lint    # ESLint
+npm test        # api のテスト（Docker も DB も要らない）
 ```
+
+テストを 1 ファイルだけ流すときは、`apps/api` で `node --import tsx --test test/clips.test.ts` とする。
 
 ## イメージを個別にビルドする
 
@@ -101,7 +104,7 @@ web は状態を持たない。
 | 変数 | 既定値 | 説明 |
 |---|---|---|
 | `API_URL` | `http://localhost:4000`（web） | web が使う api の URL。compose では `http://api:4000` |
-| `DATA_DIR` | `./data`（api。Docker では `/data`） | api が動画ファイルを保存するディレクトリ |
+| `DATA_DIR` | `./data`（api。Docker では `/data`） | api が動画と画像のファイルを保存するディレクトリ |
 | `MAX_UPLOAD_MB` | `200`（api） | 動画ファイルの上限サイズ |
 | `MAX_THUMBNAIL_MB` | `10`（api） | サムネイル画像の上限サイズ |
 | `DATABASE_URL` | `postgres://gameclips:gameclips@localhost:5432/gameclips` | api が使う PostgreSQL の接続先 |
@@ -122,6 +125,7 @@ apps/web/          Next.js フロントエンド
 apps/api/          Hono + Drizzle + PostgreSQL のバックエンド
   src/db/          スキーマ・マイグレーション実行・シード
   drizzle/         生成されたマイグレーション SQL
+  test/            api のテスト（プロセス内の PostgreSQL に、HTTP で投げて確かめる）
   seed-media/      シードのクリップの動画（開発用に生成した短い MP4）
 packages/shared/   web と api で共有するドメイン型（シードデータは api が使う）
 docker-compose.yml web / api / PostgreSQL をまとめて起動する

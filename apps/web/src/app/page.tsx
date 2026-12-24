@@ -2,23 +2,38 @@ import Link from "next/link";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { listClips, listTrending } from "@/lib/clips";
+import { searchUsers } from "@/lib/profiles";
 import { ClipGrid } from "@/components/ClipGrid";
+import { UserGrid } from "@/components/UserGrid";
 
 // 投稿が即時反映されるよう常に動的レンダリングにする
 export const dynamic = "force-dynamic";
 
 export default async function HomePage(props: PageProps<"/">) {
   const searchParams = await props.searchParams;
-  const q = typeof searchParams.q === "string" ? searchParams.q : undefined;
+  const q = typeof searchParams.q === "string" ? searchParams.q.trim() : "";
 
   if (q) {
-    const results = await listClips({ query: q });
+    const [users, clips] = await Promise.all([searchUsers(q), listClips({ query: q })]);
     return (
       <>
         <Typography variant="h2" sx={{ mb: 2 }}>
           「{q}」の検索結果
         </Typography>
-        <ClipGrid clips={results} />
+        {users.length > 0 && (
+          <Box component="section" sx={{ mb: 4 }}>
+            <Typography variant="h3" sx={{ mb: 1.5 }}>
+              ユーザー
+            </Typography>
+            <UserGrid users={users} />
+          </Box>
+        )}
+        <Box component="section">
+          <Typography variant="h3" sx={{ mb: 1.5 }}>
+            クリップ
+          </Typography>
+          <ClipGrid clips={clips} />
+        </Box>
       </>
     );
   }

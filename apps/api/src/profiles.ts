@@ -1,10 +1,12 @@
-// プロフィール（表示名・自己紹介）とフォロー
+// プロフィール（表示名・自己紹介・画像）とフォロー
 
 import { and, desc, eq, sql } from "drizzle-orm";
 import { PROFILE_LIMITS, type User, type UserProfile } from "@gamingclipapp/shared";
+import { MAX_AVATAR_BYTES } from "./config";
 import type { Db } from "./db/client";
 import { follows, users } from "./db/schema";
 import { HttpError } from "./errors";
+import { replaceImage } from "./images";
 import { findUsersByUsernames, userColumns } from "./mentions";
 import { notify, retractNotification } from "./notifications";
 
@@ -53,6 +55,28 @@ export async function updateProfile(db: Db, user: User, body: Record<string, unk
     set.bio = bio;
   }
   if (Object.keys(set).length > 0) await db.update(users).set(set).where(eq(users.id, user.id));
+  return getProfile(db, user.username, user.id);
+}
+
+/** 自分のプロフィール画像を差し替える */
+export async function updateAvatar(db: Db, user: User, file: unknown): Promise<UserProfile> {
+  await replaceImage({
+    file,
+    label: "プロフィール画像",
+    maxBytes: MAX_AVATAR_BYTES,
+    keyPrefix: `avatars/${user.id}/`,
+    swapUrl: (avatarUrl) =>
+      db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ avatarUrl: users.avatarUrl })
+          .from(users)
+          .where(eq(users.id, user.id))
+          .for("update");
+        if (!row) throw new HttpError("ユーザーが見つかりません", 404);
+        await tx.update(users).set({ avatarUrl }).where(eq(users.id, user.id));
+        return row.avatarUrl;
+      }),
+  });
   return getProfile(db, user.username, user.id);
 }
 

@@ -27,11 +27,11 @@ import { FileDropzone } from "@/components/upload/FileDropzone";
 import { EditStep } from "@/components/upload/EditStep";
 import {
   DetailsStep,
-  THUMBNAIL_TYPES,
   MAX_THUMBNAIL_BYTES,
   type ClipDetails,
   type ThumbnailKind,
 } from "@/components/upload/DetailsStep";
+import { IMAGE_TYPES } from "@/lib/images";
 import { MAX_CLIP_DURATION_SEC, type Game } from "@/lib/types";
 import {
   clampBgm,
@@ -46,8 +46,6 @@ import { canAddBgm, canBakeFilters, canTrimInBrowser, exportClip } from "@/lib/v
 
 const ACCEPTED_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
 const STEPS = ["動画を選ぶ", "編集する", "投稿する"];
-
-/** アップロードできるサムネイル画像の上限（サーバー側の MAX_THUMBNAIL_MB と合わせる） */
 
 type Phase =
   | { kind: "idle" }
@@ -268,7 +266,7 @@ export default function UploadPage() {
 
   const handlePickImage = (file: File) => {
     setThumbnailError(null);
-    if (!THUMBNAIL_TYPES.includes(file.type)) {
+    if (!IMAGE_TYPES.includes(file.type)) {
       setThumbnailError("JPEG / PNG / WebP の画像を選んでください");
       return;
     }

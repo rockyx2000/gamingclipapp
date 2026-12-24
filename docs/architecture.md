@@ -19,7 +19,7 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 ブラウザ ──> apps/web (Next.js 16 / App Router / MUI v9) ──> apps/api (Hono) ──> PostgreSQL
               ページ (Server Components)  ── api クライアント ──┘      │
               /api/* Route Handler (転送) ─────────────────────────────┤
-                                                                      └──> ClipStorage (動画・サムネイル)
+                                                                      └──> ClipStorage (動画・画像)
 ```
 
 - **web は状態を持たない**。データの読み書きはすべて apps/api を経由する。複数レプリカにしてよい
@@ -45,7 +45,7 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 | PUT | `/api/clips/:id/thumbnail` | サムネイル画像を差し替える（投稿者だけ、multipart の `thumbnail`） |
 | DELETE | `/api/clips/:id` | クリップを削除（投稿者だけ。いいね・コメント・タグ・再生記録・プレイリストの中身は DB で一緒に消え、ファイルも消す） |
 | POST | `/api/clips` | クリップ投稿（要ログイン、multipart/form-data、`durationSec` は 60 以下、`tags` は `[{ username, x, y }]` の JSON 配列） |
-| GET | `/api/media/:clipId/:file` | アップロードした動画・サムネイルの配信（Range 対応） |
+| GET | `/api/media/*` | アップロードした動画・サムネイル・プロフィール画像の配信（Range 対応） |
 | GET | `/api/clips/:id` | クリップ詳細 |
 | PUT / DELETE | `/api/clips/:id/like` | いいねする / 外す（要ログイン、冪等。`{ liked, likes }` を返す） |
 | POST | `/api/clips/:id/view` | 再生を 1 回記録（ログイン不要、同じ視聴者の 30 分以内の重複は数えない） |
@@ -53,8 +53,8 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 | POST | `/api/clips/:id/comments` | コメント投稿（要ログイン、`{ body }`、500 文字以内。本文の `@ユーザー名` は `mentions` に解決して返す） |
 | PUT | `/api/clips/:id/tags` | 映像の上のタグを入れ替える（投稿者だけ、`{ tags: [{ username, x, y }] }`） |
 | DELETE | `/api/clips/:id/tags/:userId` | タグを外す（投稿者か、タグ付けされた本人） |
-| GET | `/api/search/suggest?q=` | 検索サジェスト（`{ games, clips }`、各 5 件） |
-| GET | `/api/users/search?q=` | ユーザー検索（`@` メンション・タグ付けの候補。要ログイン） |
+| GET | `/api/search/suggest?q=` | 検索サジェスト（`{ games, clips, users }`、各 5 件） |
+| GET | `/api/users/search?q=` | ユーザー検索（8 人まで。検索結果のページと、`@` メンション・タグ付けの候補）。`q` が空のときの一覧はログインした人だけ |
 | GET | `/api/recruits/:id/comments?limit=&cursor=` | 募集のコメント一覧（クリップと同じ形） |
 | DELETE | `/api/clips/:id/comments/:commentId` | コメント削除（書いた本人かクリップの投稿者） |
 | GET | `/api/ranking?period=&game=` | 再生数ランキング（`period` は `day` / `week` / `month` / `all`） |
@@ -80,6 +80,7 @@ GameClips は YouTube のゲームクリップ版を目指す Web アプリケ�
 | GET | `/api/profiles/:username/followers`、`/following` | フォロワーと、フォローしている人（`{ users }`） |
 | PUT / DELETE | `/api/profiles/:username/follow` | フォローする / 外す（要ログイン、冪等。`{ following, followerCount }` を返す） |
 | PATCH | `/api/me/profile` | 自分の表示名・自己紹介を変える（要ログイン。渡した項目だけ変わる） |
+| PUT | `/api/me/avatar` | 自分のプロフィール画像を差し替える（要ログイン、multipart の `avatar`、2MB 以下。`{ profile }` を返す） |
 | GET | `/api/me/following/clips` | フォローしている人のクリップ（新しい順、要ログイン） |
 | GET | `/api/notifications?limit=&cursor=` | 自分への通知（新しい順、20 件ずつ。`{ notifications, nextCursor }`、要ログイン） |
 | GET | `/api/notifications/unread-count` | 未読の通知の数（`{ count }`、要ログイン） |
@@ -163,7 +164,7 @@ playlists / playlist_clips (position で再生順)
 
 ## プロフィール・フォロー・通知・募集の管理
 
-決めた理由は [ADR 0014](adr/0014-profiles-follows-notifications.md)。
+決めた理由は [ADR 0014](adr/0014-profiles-follows-notifications.md) と [ADR 0016](adr/0016-avatar-images.md)（画像）。
 
 ```
 users.bio                                                    自己紹介
@@ -173,10 +174,13 @@ notifications  (id, recipient_id, actor_id, type, clip_id, clip_comment_id,
 ```
 
 - **プロフィール（`/users/:username`）**: クリップ・公開プレイリスト・募集をタブで並べる。ログイン不要。
-  本人には「プロフィールを編集」（表示名 30 文字、自己紹介 300 文字まで）、ほかの人にはフォローボタンを
+  本人には「プロフィールを編集」（画像、表示名 30 文字、自己紹介 300 文字まで）、ほかの人にはフォローボタンを
   出す。ユーザー名は URL とメンションに使うので変えられない。投稿者・コメントを書いた人・メンション・
   タグ・プレイリストの持ち主の名前（`UserLink`）から移れる。クリップや募集のカードは全体が 1 つの
   リンクなので、カードの中の名前はリンクにしていない
+- **プロフィール画像（`AvatarField`）**: 手持ちの画像（JPEG / PNG / WebP）を選び、ドラッグか矢印キーで動かし、
+  つまみで拡大して、丸に収まる範囲を決める。切り抜きはブラウザで行い、512px の正方形だけを送る
+  （元の写真と、撮影場所などの付加情報は送らない）。保存は、画像（`PUT`、選んだときだけ）→ 文字（`PATCH`）の順
 - **フォロー**: プロフィールと PC の視聴ページにボタンがある（`useFollow`。いいねと同じ楽観的更新）。
   `/following` は、フォローしている人のクリップだけを新しい順に並べる
 - **通知**: 元になった操作と同じトランザクションで作る（`notifications.ts` の `notify`）。
@@ -194,10 +198,12 @@ notifications  (id, recipient_id, actor_id, type, clip_id, clip_comment_id,
 ## 検索サジェスト・コメント欄・メンション・タグ付け・ホバー再生
 
 - **検索サジェスト（`SearchBox`）**: ヘッダーの検索欄に入力すると、200ms 止まってから
-  `GET /api/search/suggest?q=` を呼び、ゲーム名とクリップのタイトルを候補に出す（前方一致が先、
+  `GET /api/search/suggest?q=` を呼び、ゲーム名・ユーザー・クリップのタイトルを候補に出す（前方一致が先、
   各 5 件。`%` や `_` はただの文字として検索する）。↑↓ で候補を移動、Enter で開く、Esc で閉じる。
-  候補を選ばずに Enter ならこれまでどおりキーワード検索（`/?q=`）。古い応答は捨てる
-  （`useDebouncedFetch`）
+  候補を選ばずに Enter ならキーワード検索（`/?q=`）。古い応答は捨てる（`useDebouncedFetch`）
+- **検索結果（`/?q=`）**: 当てはまるユーザー（8 人まで。いなければ欄ごと出さない）と、クリップを並べる。
+  ユーザーは、ユーザー名と表示名の部分一致で探す（ユーザー名の前方一致、表示名の前方一致、それ以外の順）。
+  先頭の `@` は外して探すので、`@hanako` でも見つかる。プロフィールは元々だれでも見られるので、ログインは要らない
 - **コメント欄の非同期化（`CommentThread`）**: クリップと募集で共用する。
   ページの表示を待たせないよう、視聴ページはコメントを読み込まずに描画し、開いたあとにブラウザから
   1 ページ目（20 件）を読む（読み込み中はスケルトン）。続きは「もっと見る」で、
@@ -315,9 +321,10 @@ notifications  (id, recipient_id, actor_id, type, clip_id, clip_comment_id,
   multipart で送る。サーバーは申告（MIME）を信用せず、先頭のバイト列で形式を確かめて
   保存する（`apps/api/src/file-type.ts`）
 - **ストレージ層 (`apps/api/src/storage.ts`)**: `ClipStorage` インターフェースと
-  ローカルディスク実装。キーは `<clipId>/video.<ext>` と `<clipId>/thumb.<ext>`
+  ローカルディスク実装。キーは `<clipId>/video.<ext>`、`<clipId>/thumb.<ext>`（差し替えた後は
+  `thumb-<8 文字>.<ext>`）、`avatars/<userId>/<8 文字>.<ext>`（プロフィール画像）
 - **設定 (`apps/api/src/config.ts`)**: `DATA_DIR`、`MAX_UPLOAD_MB`、`MAX_THUMBNAIL_MB` を
-  環境変数から読む。投稿の検証は `apps/api/src/uploads.ts`、配信は `media.ts`
+  環境変数から読む。投稿の検証は `apps/api/src/uploads.ts`、画像の差し替えは `images.ts`、配信は `media.ts`
 - **制限事項**:
   - `formData()` はファイル全体をメモリに載せるため、巨大ファイルには向かない
   - 動画の長さはブラウザが読み取った値を信用している（サーバー側の ffprobe 検証は未実装）
@@ -395,6 +402,9 @@ TypeScript 製のバックエンド。web のモック API から移行済みで
 - 返す JSON の形（`{ games }` / `{ game }` / `{ clips }` / `{ clip }` / `{ error }`）は
   モック API だった頃の形を引き継いでいる
 - 並び順はシードの並び（`games.sort_order`）、クリップは新しい順
+- テスト（`npm test`）は、プロセスの中で動く PostgreSQL（PGlite）にマイグレーションを流し、
+  `createApp(db)` に HTTP のリクエストを投げて確かめる（[ADR 0015](adr/0015-api-tests-with-pglite.md)）。
+  新しいルートを足したら、`apps/api/test` に「未ログイン・他人・不正な入力」の応答も足す
 
 - バックエンドは Hono（軽量・Cloudflare Workers 互換）に決めた
 - 動画ファイルはオブジェクトストレージ（自宅 K8s なら MinIO、Cloudflare なら R2）に保存し、

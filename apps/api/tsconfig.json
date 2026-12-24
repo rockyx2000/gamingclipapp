@@ -10,5 +10,5 @@
     "esModuleInterop": true,
     "types": ["node"]
   },
-  "include": ["src", "drizzle.config.ts", "tsup.config.ts"]
+  "include": ["src", "test", "drizzle.config.ts", "tsup.config.ts"]
 }

@@ -14,6 +14,7 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
+import { IMAGE_TYPES } from "@/lib/images";
 import { formatTimecode } from "@/lib/video-edit";
 import { displaySx } from "@/theme";
 import {
@@ -32,9 +33,6 @@ export interface ClipDetails {
   /** 映像の上に付けたユーザーのタグ */
   tags: ClipTag[];
 }
-
-/** サムネイルとして受け付ける画像 */
-export const THUMBNAIL_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 /** サムネイル画像の上限サイズ（api の MAX_THUMBNAIL_MB の既定と同じ） */
 export const MAX_THUMBNAIL_BYTES = 10 * 1024 * 1024;
@@ -244,7 +242,7 @@ export function DetailsStep({
                     画像をアップロード
                     <input
                       type="file"
-                      accept={THUMBNAIL_TYPES.join(",")}
+                      accept={IMAGE_TYPES.join(",")}
                       hidden
                       disabled={disabled}
                       onChange={(e) => {
